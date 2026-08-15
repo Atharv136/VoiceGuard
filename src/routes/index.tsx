@@ -67,12 +67,12 @@ function Landing() {
                 </div>
                 <div className="mt-4 grid grid-cols-2 gap-3">
                   <div className="rounded-[10px] border p-3">
-                    <p className="text-xs text-muted-foreground">Voice authenticity</p>
-                    <p className="font-display text-2xl font-bold text-danger">18%</p>
+                    <p className="text-xs text-muted-foreground">AI voice risk</p>
+                    <p className="font-display text-2xl font-bold text-danger">91%</p>
                   </div>
                   <div className="rounded-[10px] border p-3">
                     <p className="text-xs text-muted-foreground">Scam language</p>
-                    <p className="font-display text-2xl font-bold text-danger">12%</p>
+                    <p className="font-display text-2xl font-bold text-danger">87%</p>
                   </div>
                 </div>
                 <div className="mt-4 flex items-center gap-2 rounded-[10px] bg-danger/10 p-3 text-xs text-danger">

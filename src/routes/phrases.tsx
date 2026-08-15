@@ -50,12 +50,17 @@ function PhrasesPage() {
                   <span
                     key={p.phrase}
                     title={p.reason}
-                    className="group relative cursor-help rounded-full bg-danger/10 px-3 py-1.5 text-sm font-semibold text-danger ring-1 ring-danger/20 hover:bg-danger/15"
+                    className="group relative inline-flex flex-col"
                   >
-                    “{p.phrase}”
-                    <span className="pointer-events-none absolute left-1/2 top-full z-10 mt-2 hidden w-64 -translate-x-1/2 rounded-md border bg-card p-3 text-xs font-normal text-foreground shadow-lg group-hover:block">
-                      {p.reason}
+                    <span className="inline-flex cursor-help rounded-full bg-danger/10 px-3 py-1.5 text-sm font-semibold text-danger ring-1 ring-danger/20 hover:bg-danger/15">
+                      “{p.phrase}”
+                      <span className="pointer-events-none absolute left-1/2 top-full z-10 mt-2 hidden w-64 -translate-x-1/2 rounded-md border bg-card p-3 text-xs font-normal text-foreground shadow-lg sm:invisible sm:block sm:opacity-0 sm:transition sm:group-hover:visible sm:group-hover:opacity-100">
+                        {p.reason}
+                      </span>
                     </span>
+                    <span className="mt-1 block text-xs text-muted-foreground sm:hidden">
+  {p.reason}
+</span>
                   </span>
                 ))}
               </div>

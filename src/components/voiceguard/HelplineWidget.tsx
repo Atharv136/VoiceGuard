@@ -6,7 +6,7 @@ export function HelplineWidget() {
   const [open, setOpen] = useState(false);
 
   return (
-    <div className="fixed bottom-6 right-6 z-50 flex flex-col items-end gap-3">
+    <div className="fixed bottom-20 right-4 z-50 flex flex-col items-end gap-3 md:bottom-6 md:right-6">
       {/* Card — shown when open */}
       {open && (
         <div
@@ -23,7 +23,7 @@ export function HelplineWidget() {
             <button
               onClick={() => setOpen(false)}
               aria-label="Close helplines"
-              className="rounded-md p-0.5 text-muted-foreground transition hover:text-foreground"
+              className="tap-target grid h-9 w-9 place-items-center rounded-md text-muted-foreground transition hover:text-foreground"
             >
               <X className="h-4 w-4" />
             </button>

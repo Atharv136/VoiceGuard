@@ -27,7 +27,7 @@ function History() {
           <Loader2 className="h-10 w-10 animate-spin text-primary" />
         </div>
       ) : (
-        <div className="mt-6 overflow-hidden rounded-[14px] border bg-card shadow-sm">
+        <div className="mt-6 overflow-x-auto rounded-[14px] border bg-card shadow-sm">
           <table className="w-full text-sm">
             <thead className="bg-muted/60 text-left text-xs uppercase tracking-wider text-muted-foreground">
               <tr>
@@ -64,7 +64,7 @@ function History() {
                     <p className="line-clamp-1 text-muted-foreground italic">"{r.transcript || 'No transcript available'}"</p>
                   </td>
                   <td className="px-4 py-3 text-right">
-                    <Link to="/result/$id" params={{ id: r.id }} className="rounded-lg bg-primary/10 px-3 py-1.5 text-xs font-bold text-primary hover:bg-primary/20">
+                    <Link to="/result/$id" params={{ id: r.id }} className="tap-target inline-flex items-center rounded-lg bg-primary/10 px-3 py-2 text-xs font-bold text-primary hover:bg-primary/20">
                       Open Report
                     </Link>
                   </td>

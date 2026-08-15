@@ -1,7 +1,16 @@
 import { Link } from "@tanstack/react-router";
 import { Logo } from "./Logo";
 import { useAuth } from "@/store/auth";
-import { Moon, Sun } from "lucide-react";
+import { Menu, Moon, Sun } from "lucide-react";
+import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
+
+const mobileLinks = [
+  { to: "/awareness", label: "Scam feed" },
+  { to: "/phrases", label: "Phrase library" },
+  { to: "/phone-check", label: "Phone check" },
+  { to: "/safety-check", label: "Safety check" },
+  { to: "/live", label: "Live demo" },
+] as const;
 
 export function Header() {
   const { user, theme, setTheme } = useAuth();
@@ -25,17 +34,47 @@ export function Header() {
             {theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
           </button>
           {user ? (
-            <Link to="/dashboard" className="tap-target inline-flex items-center rounded-md bg-primary px-4 text-sm font-semibold text-primary-foreground hover:bg-primary/90">
+            <Link to="/dashboard" className="tap-target hidden items-center rounded-md bg-primary px-4 text-sm font-semibold text-primary-foreground hover:bg-primary/90 sm:inline-flex">
               Dashboard
             </Link>
           ) : (
             <>
               <Link to="/login" className="tap-target hidden items-center px-3 text-sm font-medium text-foreground sm:inline-flex">Log in</Link>
-              <Link to="/signup" className="tap-target inline-flex items-center rounded-md bg-primary px-4 text-sm font-semibold text-primary-foreground hover:bg-primary/90">
+              <Link to="/signup" className="tap-target hidden items-center rounded-md bg-primary px-4 text-sm font-semibold text-primary-foreground hover:bg-primary/90 sm:inline-flex">
                 Create account
               </Link>
             </>
           )}
+          <Sheet>
+            <SheetTrigger asChild>
+              <button className="tap-target grid h-10 w-10 place-items-center rounded-md text-muted-foreground hover:bg-muted md:hidden" aria-label="Open menu">
+                <Menu className="h-5 w-5" />
+              </button>
+            </SheetTrigger>
+            <SheetContent side="right" className="w-72 p-0">
+              <nav className="flex flex-col gap-1 p-4 pt-6">
+                {mobileLinks.map((l) => (
+                  <Link key={l.to} to={l.to} className="tap-target flex items-center rounded-md px-3 text-sm font-medium text-foreground hover:bg-muted">
+                    {l.label}
+                  </Link>
+                ))}
+                {user ? (
+                  <Link to="/dashboard" className="tap-target mt-3 flex items-center justify-center rounded-md bg-primary px-4 text-sm font-semibold text-primary-foreground">
+                    Dashboard
+                  </Link>
+                ) : (
+                  <div className="mt-3 flex flex-col gap-2">
+                    <Link to="/login" className="tap-target flex items-center justify-center rounded-md border px-4 text-sm font-semibold">
+                      Log in
+                    </Link>
+                    <Link to="/signup" className="tap-target flex items-center justify-center rounded-md bg-primary px-4 text-sm font-semibold text-primary-foreground">
+                      Create account
+                    </Link>
+                  </div>
+                )}
+              </nav>
+            </SheetContent>
+          </Sheet>
         </div>
       </div>
     </header>

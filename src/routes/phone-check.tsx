@@ -89,7 +89,7 @@ function PhoneCheck() {
 
         <section className="mt-10">
           <h2 className="font-display text-xl font-bold">Recently reported numbers</h2>
-          <div className="mt-4 overflow-hidden rounded-[14px] border bg-card">
+          <div className="mt-4 overflow-x-auto rounded-[14px] border bg-card">
             <table className="w-full text-sm">
               <thead className="bg-muted/60 text-left text-xs uppercase tracking-wider text-muted-foreground">
                 <tr>

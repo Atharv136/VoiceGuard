@@ -72,10 +72,10 @@ function Result() {
         <RiskCircle risk={risk} score={combinedScore} />
         <div className="grid gap-4 sm:grid-cols-2">
           <ScoreBar 
-            label="Voice authenticity (Aurigin)" 
+            label="AI voice risk (Aurigin)" 
             value={record.aurigin_score} 
-            helper="How likely the voice is genuine/human (Higher = Lower Risk)" 
-            tone={record.aurigin_score <= 50 ? "danger" : record.aurigin_score <= 80 ? "primary" : "safe"} 
+            helper="How likely the voice is AI-generated or deepfake (Higher = More Risk)" 
+            tone={record.aurigin_score >= 70 ? "danger" : record.aurigin_score >= 40 ? "primary" : "safe"} 
           />
           <ScoreBar 
             label="Scam language score" 
@@ -150,7 +150,7 @@ function Result() {
         </div>
       )}
 
-      <div className="sticky bottom-0 -mx-4 mt-8 grid gap-2 border-t bg-card p-4 sm:grid-cols-3 md:-mx-8 md:px-8 shadow-[0_-4px_10px_-5px_rgba(0,0,0,0.1)]">
+      <div className="sticky bottom-14 -mx-4 mt-8 grid gap-2 border-t bg-card p-4 sm:grid-cols-3 md:bottom-0 md:-mx-8 md:px-8 shadow-[0_-4px_10px_-5px_rgba(0,0,0,0.1)]">
         {helplines.map((h) => (
           <a key={h.number} href={`tel:${h.number}`} className="tap-target flex items-center justify-between rounded-md bg-danger/10 px-4 py-3 text-danger hover:bg-danger/15 transition-colors">
             <span className="font-semibold">{h.label}</span>

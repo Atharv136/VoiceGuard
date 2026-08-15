@@ -37,7 +37,9 @@ function LiveAnalysisPage() {
   const startRecording = async () => {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const recorder = new MediaRecorder(stream);
+      const candidates = ["audio/webm;codecs=opus", "audio/mp4", "audio/wav"];
+      const mimeType = candidates.find((t) => MediaRecorder.isTypeSupported(t)) || "";
+      const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
       mediaRecorderRef.current = recorder;
       audioChunksRef.current = [];
 
@@ -57,7 +59,7 @@ function LiveAnalysisPage() {
           
           // Wait a tiny bit for the blob to be ready
           setTimeout(async () => {
-            const blob = new Blob(audioChunksRef.current, { type: "audio/wav" });
+            const blob = new Blob(audioChunksRef.current, { type: recorder.mimeType || "audio/webm" });
             audioChunksRef.current = [];
             recorder.start(); // Restart for next chunk
 
@@ -148,7 +150,7 @@ function LiveAnalysisPage() {
             </div>
 
             <h3 className="mt-8 font-display text-2xl font-bold">{active ? "Listening for scam patterns..." : "Ready to protect"}</h3>
-            <p className="mt-2 text-muted-foreground">Place your phone near the laptop speaker for best results.</p>
+            <p className="mt-2 text-muted-foreground">Keep the call speaker close to your phone's microphone for best results.</p>
             
             <button
               onClick={active ? stopRecording : startRecording}

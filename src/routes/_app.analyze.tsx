@@ -147,10 +147,10 @@ function Analyze() {
           {/* Score bars */}
           <div className="grid gap-4 sm:grid-cols-2">
             <ScoreBar
-              label="Voice authenticity (Aurigin)"
+              label="AI voice risk (Aurigin)"
               value={result.auriginScore}
-              helper="How likely the voice is genuine/human (Higher = Lower Risk)"
-              tone={result.auriginScore <= 50 ? "safe" : result.auriginScore <= 80 ? "primary" : "danger"}
+              helper="How likely the voice is AI-generated or deepfake (Higher = More Risk)"
+              tone={result.auriginScore >= 70 ? "danger" : result.auriginScore >= 40 ? "primary" : "safe"}
             />
             <ScoreBar
               label="Scam language score"

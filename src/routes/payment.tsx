@@ -72,7 +72,7 @@ function PaymentPage() {
             <h3 className="font-display text-lg font-bold">Pay via UPI</h3>
             <p className="mt-1 text-sm text-muted-foreground">Scan with any UPI app (GPay, PhonePe, Paytm)</p>
             
-            <div className="mx-auto mt-8 flex h-64 w-64 items-center justify-center rounded-2xl bg-white p-4 shadow-inner border-2 border-dashed border-muted-foreground/20">
+            <div className="mx-auto mt-8 flex h-52 w-52 items-center justify-center rounded-2xl bg-white p-4 shadow-inner border-2 border-dashed border-muted-foreground/20 sm:h-64 sm:w-64">
               <div className="flex flex-col items-center justify-center text-muted-foreground/40">
                 <QrCode className="h-40 w-40" strokeWidth={1} />
                 <span className="mt-2 font-mono text-xs tracking-widest uppercase font-bold text-muted-foreground/60">UPI_MOCK_QR</span>
