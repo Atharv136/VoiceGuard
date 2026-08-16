@@ -28,6 +28,11 @@ export interface AnalysisResponse {
 export interface ChunkResponse {
   riskLevel: "Safe" | "Suspicious" | "Dangerous";
   auriginScore: number;
+  aiProbability: number;
+  auriginVerdict?: string;
+  auriginConfidence?: number;
+  auriginUnavailable?: boolean;
+  auriginError?: string;
   keywordScore: number;
   detectedKeywords: string[];
 }
@@ -37,10 +42,10 @@ export const analyzeService = {
   analyze: (audioBlob: Blob) => {
     const formData = new FormData();
     formData.append("audio", audioBlob, "recording.wav");
-    
+
     return apiCall<AnalysisResponse>("/api/analyze", {
       method: "POST",
-      body: formData
+      body: formData,
     });
   },
 
@@ -52,7 +57,7 @@ export const analyzeService = {
 
     return apiCall<ChunkResponse>("/api/analyze/chunk", {
       method: "POST",
-      body: formData
+      body: formData,
     });
-  }
+  },
 };

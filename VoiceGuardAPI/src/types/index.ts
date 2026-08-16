@@ -20,6 +20,11 @@ export interface AnalysisResult {
 export interface ChunkResult {
   riskLevel: "Safe" | "Suspicious" | "Dangerous";
   auriginScore: number;
+  aiProbability: number;
+  auriginVerdict?: string;
+  auriginConfidence?: number;
+  auriginUnavailable?: boolean;
+  auriginError?: string;
   keywordScore: number;
   detectedKeywords: string[];
   chunkIndex: number;

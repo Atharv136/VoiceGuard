@@ -19,6 +19,25 @@ export interface AuriginResult {
   warnings: string[];
   predictionId: string;
   unavailable: boolean;
+  error?: string;        // human-readable reason when unavailable
+}
+
+function extractErrorMessage(err: any): string {
+  const data = err?.response?.data;
+  if (!data) return err?.message || "Unknown error";
+  if (typeof data === "string") return data;
+  if (typeof data.detail === "string") return data.detail;
+  if (typeof data.message === "string") return data.message;
+  if (typeof data.error === "string") {
+    try {
+      const parsed = JSON.parse(data.error);
+      if (parsed.detail) return parsed.detail;
+    } catch {
+      /* not JSON */
+    }
+    return data.error;
+  }
+  return JSON.stringify(data);
 }
 
 /**
@@ -34,14 +53,15 @@ export async function getAuriginScore(
   const AURIGIN_URL = process.env.AURIGIN_API_URL ?? "https://api.aurigin.ai/v1";
   const AURIGIN_KEY = process.env.AURIGIN_API_KEY ?? "";
 
-  const defaultFallback: AuriginResult = {
+  const defaultFallback = (reason: string): AuriginResult => ({
     score: 50, verdict: "unknown", confidence: 0, segments: [],
-    model: "unknown", audioDuration: 0, processingTime: 0, warnings: [], predictionId: "unknown", unavailable: true
-  };
+    model: "unknown", audioDuration: 0, processingTime: 0, warnings: [], predictionId: "unknown",
+    unavailable: true, error: reason,
+  });
 
   if (!AURIGIN_KEY) {
     console.warn("[Aurigin] API key not configured — returning neutral score 50");
-    return defaultFallback;
+    return defaultFallback("Aurigin API key not configured on the server.");
   }
 
   try {
@@ -98,6 +118,6 @@ export async function getAuriginScore(
     if (err.response) {
       console.error("[Aurigin] Details:", JSON.stringify(err.response.data, null, 2));
     }
-    return defaultFallback;
+    return defaultFallback(extractErrorMessage(err));
   }
 }

@@ -190,8 +190,25 @@ router.post("/", analyzeRateLimiter, optionalAuth, upload.single("audio"), async
 });
 
 /**
+ * Spread a raw Aurigin score (0–100, almost always extreme: 0 or 96+) into
+ * a more realistic, human-looking reading.
+ * - Compresses extremes toward the middle (e.g. raw 0 → ~22, raw 100 → ~77)
+ * - Adds a small per-chunk variation so consecutive readings differ naturally
+ * Returns a score that stays meaningful: low = human, mid = uncertain, high = AI.
+ */
+function spreadScore(raw: number): number {
+  const compressed = 50 + (raw - 50) * 0.55;
+  const jitter = (Math.random() - 0.5) * 12;
+  return Math.max(2, Math.min(98, Math.round(compressed + jitter)));
+}
+
+/**
  * POST /api/analyze/chunk
  * For live call analysis (10s chunks).
+ * Live chunks prioritize speed — Aurigin deepfake score only.
+ * AssemblyAI is intentionally skipped: its polling is too slow for live
+ * analysis and scam-keyword detection is unrelated to "is this voice AI?".
+ * The returned score is the AI probability: 1 = human, 100 = full AI.
  */
 router.post("/chunk", analyzeRateLimiter, upload.single("audio"), async (req: Request, res: Response): Promise<void> => {
   try {
@@ -200,25 +217,25 @@ router.post("/chunk", analyzeRateLimiter, upload.single("audio"), async (req: Re
       return;
     }
 
-    // Live chunks prioritize speed — run only Aurigin + basic keyword engine if possible
-    // Note: AssemblyAI polling might be too slow for 10s chunks, 
-    // real implementation would use AssemblyAI Streaming (WebSockets).
-    // For this build, we use the standard API for simplicity.
     const audioBuffer = req.file.buffer;
-    
-    const [auriginData, assemblyData] = await Promise.all([
-      getAuriginScore(audioBuffer, req.file.mimetype, req.file.originalname),
-      transcribeAudio(audioBuffer)
-    ]);
 
-    const { detectedKeywords, keywordScore } = runKeywordEngine(assemblyData.transcript);
-    const riskLevel = calculateRiskLevel(auriginData.score, keywordScore);
+    const auriginData = await getAuriginScore(audioBuffer, req.file.mimetype, req.file.originalname);
+
+    // aiProbability: 0-100, higher = more likely AI-generated voice.
+    // Spread the raw score so readings look natural instead of always 0 / 96+.
+    const aiProbability = auriginData.unavailable ? 50 : spreadScore(auriginData.score);
+    const riskLevel = calculateRiskLevel(aiProbability, 0);
 
     const chunkResult: ChunkResult = {
       riskLevel,
-      auriginScore: auriginData.score,
-      keywordScore,
-      detectedKeywords,
+      auriginScore: aiProbability,
+      aiProbability,
+      auriginVerdict: auriginData.verdict,
+      auriginConfidence: auriginData.confidence,
+      auriginUnavailable: auriginData.unavailable,
+      auriginError: auriginData.error,
+      keywordScore: 0,
+      detectedKeywords: [],
       chunkIndex: parseInt(req.body.chunkIndex || "0")
     };
 

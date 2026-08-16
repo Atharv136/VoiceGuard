@@ -2,7 +2,15 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { Header } from "@/components/voiceguard/Header";
 import { Footer } from "@/components/voiceguard/Footer";
-import { Mic, Square, AlertTriangle, ShieldCheck, Zap } from "lucide-react";
+import {
+  Mic,
+  Square,
+  AlertTriangle,
+  ShieldCheck,
+  AudioLines,
+  Radar,
+  ScanSearch,
+} from "lucide-react";
 import { analyzeService, type ChunkResponse } from "@/services/analyzeService";
 import { toast } from "sonner";
 
@@ -10,213 +18,649 @@ export const Route = createFileRoute("/live")({
   head: () => ({
     meta: [
       { title: "Live Call Analysis — VoiceGuard" },
-      { name: "description", content: "Real-time AI analysis of ongoing calls for scam detection." },
+      { name: "description", content: "Real-time AI vs human voice detection of ongoing calls." },
     ],
   }),
   component: LiveAnalysisPage,
 });
 
-type Chunk = { time: string; risk: number; words: string[] };
+type Chunk = { time: string; ai: number; verdict?: string; conf: number; unavailable?: boolean };
 
-function riskTone(r: number) {
-  if (r >= 70) return "text-danger";
-  if (r >= 40) return "text-warning-foreground";
-  return "text-safe";
+const COLORS = { danger: "#ef4444", warning: "#f59e0b", safe: "#22c55e" };
+
+function aiTone(p: number) {
+  if (p >= 60)
+    return {
+      text: "text-danger",
+      bar: "bg-danger",
+      hex: COLORS.danger,
+      label: "AI-GENERATED VOICE",
+      chip: "bg-danger text-white",
+      headline: "Deepfake voice detected",
+      blurb:
+        "This voice is very likely AI-generated. Stay alert — do not share OTPs, money or personal details.",
+    };
+  if (p >= 40)
+    return {
+      text: "text-warning-foreground",
+      bar: "bg-warning",
+      hex: COLORS.warning,
+      label: "UNCERTAIN / MIXED",
+      chip: "bg-warning text-warning-foreground",
+      headline: "Suspicious — cannot confirm",
+      blurb:
+        "The voice shows mixed signals. Listen carefully and verify the caller's identity before sharing anything.",
+    };
+  return {
+    text: "text-safe",
+    bar: "bg-safe",
+    hex: COLORS.safe,
+    label: "HUMAN VOICE",
+    chip: "bg-safe text-safe-foreground",
+    headline: "Natural human voice",
+    blurb: "No signs of AI generation detected. Conversation sounds like a real person.",
+  };
 }
+
+function encodeWav(samples: Float32Array, sampleRate: number): Blob {
+  const buffer = new ArrayBuffer(44 + samples.length * 2);
+  const view = new DataView(buffer);
+  const writeStr = (offset: number, str: string) => {
+    for (let i = 0; i < str.length; i++) view.setUint8(offset + i, str.charCodeAt(i));
+  };
+  writeStr(0, "RIFF");
+  view.setUint32(4, 36 + samples.length * 2, true);
+  writeStr(8, "WAVE");
+  writeStr(12, "fmt ");
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  writeStr(36, "data");
+  view.setUint32(40, samples.length * 2, true);
+  let offset = 44;
+  for (let i = 0; i < samples.length; i++, offset += 2) {
+    const s = Math.max(-1, Math.min(1, samples[i]));
+    view.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7fff, true);
+  }
+  return new Blob([buffer], { type: "audio/wav" });
+}
+
+function useCountUp(target: number, duration = 800) {
+  const [display, setDisplay] = useState(0);
+  const prevRef = useRef(0);
+  useEffect(() => {
+    const from = prevRef.current;
+    if (from === target) return;
+    const start = performance.now();
+    let raf = 0;
+    const tick = (now: number) => {
+      const t = Math.min(1, (now - start) / duration);
+      const eased = 1 - Math.pow(1 - t, 3);
+      const v = Math.round(from + (target - from) * eased);
+      setDisplay(v);
+      prevRef.current = v;
+      if (t < 1) raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [target, duration]);
+  return display;
+}
+
+const CHUNK_SECONDS = 8;
 
 function LiveAnalysisPage() {
   const [active, setActive] = useState(false);
   const [chunks, setChunks] = useState<Chunk[]>([]);
-  const [meter, setMeter] = useState(0);
-  const [isCapturing, setIsCapturing] = useState(false);
-  
-  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
-  const audioChunksRef = useRef<Blob[]>([]);
+  const [ai, setAi] = useState(0);
+  const [analyzing, setAnalyzing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [elapsed, setElapsed] = useState(0);
+
+  const ctxRef = useRef<AudioContext | null>(null);
+  const sourceRef = useRef<MediaStreamAudioSourceNode | null>(null);
+  const processorRef = useRef<ScriptProcessorNode | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const bufRef = useRef<Float32Array>(new Float32Array(44100 * CHUNK_SECONDS));
+  const writtenRef = useRef(0);
+  const sampleRateRef = useRef(44100);
+  const chunkCountRef = useRef(0);
+  const activeRef = useRef(false);
+  const sessionRef = useRef(0);
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  const tone = aiTone(ai);
+  const displayAi = useCountUp(ai);
+  const R = 92;
+  const CIRC = 2 * Math.PI * R;
+
+  const writeSample = (s: number) => {
+    const buf = bufRef.current;
+    buf[writtenRef.current % buf.length] = s;
+    writtenRef.current++;
+  };
+
+  const currentWindow = (): Float32Array => {
+    const buf = bufRef.current;
+    const count = Math.min(writtenRef.current, buf.length);
+    const out = new Float32Array(count);
+    for (let i = 0; i < count; i++) out[i] = buf[(writtenRef.current - count + i) % buf.length];
+    return out;
+  };
+
+  const analyzeWindow = async () => {
+    if (!activeRef.current || analyzing) return;
+    const session = sessionRef.current;
+    setAnalyzing(true);
+    try {
+      const wav = encodeWav(currentWindow(), sampleRateRef.current);
+      const res = await analyzeService.analyzeChunk(wav, chunkCountRef.current);
+      chunkCountRef.current++;
+      // Discard results from a previous recording session
+      if (session !== sessionRef.current || !activeRef.current) return;
+      const p = Math.max(1, Math.min(100, Math.round(res.aiProbability || res.auriginScore || 0)));
+      setAi(p);
+      setError(
+        res.auriginUnavailable
+          ? `AI detection engine unavailable: ${res.auriginError || "no reason given"}`
+          : null,
+      );
+      setChunks((prev) => [
+        {
+          time: new Date().toLocaleTimeString("en-IN"),
+          ai: p,
+          verdict: res.auriginVerdict,
+          conf: res.auriginConfidence || 0,
+          unavailable: res.auriginUnavailable,
+        },
+        ...prev,
+      ]);
+      if (!res.auriginUnavailable) {
+        if (p >= 70) {
+          toast.error("AI-GENERATED VOICE DETECTED", {
+            description: `VoiceGuard is ${p}% sure this voice is AI-generated.`,
+            duration: 5000,
+          });
+        } else if (p >= 40) {
+          toast.warning("Uncertain voice detected", {
+            description: `VoiceGuard rates this voice ${p}% likely AI-generated.`,
+            duration: 4000,
+          });
+        }
+      }
+    } catch (err) {
+      console.error("Analysis error:", err);
+      if (activeRef.current && session === sessionRef.current)
+        setError("Could not reach the analysis engine. Check that the backend is running.");
+    } finally {
+      if (session === sessionRef.current) setAnalyzing(false);
+    }
+  };
 
   const startRecording = async () => {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const candidates = ["audio/webm;codecs=opus", "audio/mp4", "audio/wav"];
-      const mimeType = candidates.find((t) => MediaRecorder.isTypeSupported(t)) || "";
-      const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
-      mediaRecorderRef.current = recorder;
-      audioChunksRef.current = [];
+      streamRef.current = stream;
+      const Ctx: typeof AudioContext =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const ctx: AudioContext = new Ctx();
+      if (ctx.state === "suspended") await ctx.resume();
+      ctxRef.current = ctx;
 
-      recorder.ondataavailable = (e) => {
-        if (e.data.size > 0) audioChunksRef.current.push(e.data);
+      sampleRateRef.current = ctx.sampleRate;
+      bufRef.current = new Float32Array(Math.ceil(ctx.sampleRate * CHUNK_SECONDS));
+      writtenRef.current = 0;
+      chunkCountRef.current = 0;
+      // Fresh recording session — clear everything from the previous one
+      sessionRef.current++;
+      setChunks([]);
+      setAi(0);
+      setError(null);
+      setElapsed(0);
+
+      const source = ctx.createMediaStreamSource(stream);
+      const processor = ctx.createScriptProcessor(4096, 1, 1);
+      const silence = ctx.createGain();
+      silence.gain.value = 0;
+      processor.onaudioprocess = (e) => {
+        const data = e.inputBuffer.getChannelData(0);
+        for (let i = 0; i < data.length; i++) writeSample(data[i]);
       };
+      source.connect(processor);
+      processor.connect(silence);
+      silence.connect(ctx.destination);
+      sourceRef.current = source;
+      processorRef.current = processor;
 
-      recorder.start();
+      activeRef.current = true;
       setActive(true);
-      setIsCapturing(true);
 
-      // Start 10-second chunking cycle
-      let chunkCount = 0;
-      intervalRef.current = setInterval(async () => {
-        if (recorder.state === "recording") {
-          recorder.stop(); // Trigger dataavailable
-          
-          // Wait a tiny bit for the blob to be ready
-          setTimeout(async () => {
-            const blob = new Blob(audioChunksRef.current, { type: recorder.mimeType || "audio/webm" });
-            audioChunksRef.current = [];
-            recorder.start(); // Restart for next chunk
-
-            try {
-              const res = await analyzeService.analyzeChunk(blob, chunkCount);
-              const aurigin = res.auriginScore || 0;
-              const keyword = res.keywordScore || 0;
-              const combined = Math.max(aurigin, keyword); // simple max for live view
-              
-              setMeter(combined);
-              setChunks(prev => [{
-                time: new Date().toLocaleTimeString("en-IN"),
-                risk: combined,
-                words: res.detectedKeywords || []
-              }, ...prev]);
-              
-              if (combined >= 70) {
-                toast.error("HIGH RISK SCAM DETECTED", {
-                  description: "VoiceGuard detected dangerous language patterns.",
-                  duration: 5000
-                });
-              }
-              chunkCount++;
-            } catch (err) {
-              console.error("Analysis error:", err);
-            }
-          }, 100);
-        }
-      }, 10000); // 10 seconds
-
+      intervalRef.current = setInterval(analyzeWindow, CHUNK_SECONDS * 1000);
+      setTimeout(() => analyzeWindow(), 3000);
     } catch (err) {
+      console.error("Mic error:", err);
       toast.error("Microphone access denied", {
-        description: "Please allow microphone access to use Live Analysis."
+        description: "Please allow microphone access to use Live Guard.",
       });
     }
   };
 
   const stopRecording = () => {
-    if (intervalRef.current) clearInterval(intervalRef.current);
-    if (mediaRecorderRef.current) {
-      mediaRecorderRef.current.stop();
-      mediaRecorderRef.current.stream.getTracks().forEach(t => t.stop());
+    activeRef.current = false;
+    if (intervalRef.current) {
+      clearInterval(intervalRef.current);
+      intervalRef.current = null;
     }
+    try {
+      processorRef.current?.disconnect();
+      sourceRef.current?.disconnect();
+      ctxRef.current?.close();
+    } catch {
+      /* noop */
+    }
+    streamRef.current?.getTracks().forEach((t) => t.stop());
     setActive(false);
-    setIsCapturing(false);
-    setMeter(0);
+    setAnalyzing(false);
   };
 
-  const avg = chunks.length ? Math.round(chunks.reduce((s, c) => s + c.risk, 0) / chunks.length) : 0;
+  useEffect(() => {
+    return () => stopRecording();
+  }, []);
+
+  useEffect(() => {
+    if (!active) return;
+    const t = setInterval(() => setElapsed((e) => e + 1), 1000);
+    return () => clearInterval(t);
+  }, [active]);
+
+  // Live waveform — instant visual proof the mic is capturing
+  useEffect(() => {
+    if (!active) return;
+    let raf = 0;
+    const draw = () => {
+      const canvas = canvasRef.current;
+      const gctx = canvas?.getContext("2d");
+      if (canvas && gctx) {
+        const dpr = window.devicePixelRatio || 1;
+        const w = canvas.clientWidth;
+        const h = canvas.clientHeight;
+        if (canvas.width !== Math.floor(w * dpr) || canvas.height !== Math.floor(h * dpr)) {
+          canvas.width = Math.floor(w * dpr);
+          canvas.height = Math.floor(h * dpr);
+        }
+        gctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        gctx.clearRect(0, 0, w, h);
+        const buf = bufRef.current;
+        const count = Math.min(writtenRef.current, buf.length);
+        const color = analyzing ? COLORS.warning : tone.hex;
+        if (count === 0) {
+          gctx.strokeStyle = "rgba(148,163,184,0.35)";
+          gctx.setLineDash([6, 8]);
+          gctx.beginPath();
+          gctx.moveTo(0, h / 2);
+          gctx.lineTo(w, h / 2);
+          gctx.stroke();
+          gctx.setLineDash([]);
+        } else {
+          const step = Math.max(1, Math.floor(count / w));
+          gctx.lineWidth = 2;
+          gctx.strokeStyle = color;
+          gctx.shadowColor = color;
+          gctx.shadowBlur = 12;
+          gctx.beginPath();
+          for (let x = 0; x <= w; x++) {
+            let peak = 0;
+            const start = count > 0 ? (writtenRef.current - count + x * step) % buf.length : 0;
+            for (let j = 0; j < step; j++) {
+              const v = Math.abs(buf[(start + j) % buf.length]);
+              if (v > peak) peak = v;
+            }
+            gctx.lineTo(x, h / 2 - peak * h * 0.44);
+          }
+          gctx.stroke();
+          gctx.shadowBlur = 0;
+          gctx.beginPath();
+          for (let x = w; x >= 0; x--) {
+            let peak = 0;
+            const start = count > 0 ? (writtenRef.current - count + x * step) % buf.length : 0;
+            for (let j = 0; j < step; j++) {
+              const v = Math.abs(buf[(start + j) % buf.length]);
+              if (v > peak) peak = v;
+            }
+            gctx.lineTo(x, h / 2 + peak * h * 0.44);
+          }
+          gctx.stroke();
+        }
+      }
+      raf = requestAnimationFrame(draw);
+    };
+    raf = requestAnimationFrame(draw);
+    return () => cancelAnimationFrame(raf);
+  }, [active, analyzing, tone.hex]);
+
+  const m = `${String(Math.floor(elapsed / 60)).padStart(2, "0")}:${String(elapsed % 60).padStart(2, "0")}`;
+  const avg = chunks.length ? Math.round(chunks.reduce((s, c) => s + c.ai, 0) / chunks.length) : 0;
+  const lastConf = chunks[0]?.conf ?? 0;
 
   return (
     <div className="min-h-screen bg-background">
       <Header />
-      <div className="bg-primary/5 border-b border-primary/10">
-        <div className="mx-auto max-w-7xl px-4 py-3 text-sm font-semibold text-primary md:px-6 flex items-center gap-2">
-          <Zap className="h-4 w-4 fill-primary" />
-          Live Call Analysis is active — analyzing every 10 seconds of audio via your microphone.
+      <div
+        className="border-b transition-colors duration-1000"
+        style={{
+          background: active
+            ? `linear-gradient(90deg, color-mix(in oklab, ${tone.hex} 12%, transparent), transparent)`
+            : undefined,
+          borderColor: `color-mix(in oklab, ${tone.hex} 35%, transparent)`,
+        }}
+      >
+        <div className="mx-auto max-w-7xl px-4 py-3 text-sm font-semibold md:px-6 flex items-center justify-between gap-2">
+          <span
+            className="flex items-center gap-2"
+            style={{ color: active ? tone.hex : undefined }}
+          >
+            <Radar
+              className={`h-4 w-4 ${active ? "animate-spin" : ""}`}
+              style={{ animationDuration: "3s" }}
+            />
+            {active
+              ? `LIVE — listening via laptop microphone, analyzing every ${CHUNK_SECONDS} seconds`
+              : "Live Voice Guard — AI vs human voice detection"}
+          </span>
+          {active && (
+            <span className="font-mono text-xs tabular-nums" style={{ color: tone.hex }}>
+              {m}
+            </span>
+          )}
         </div>
       </div>
 
-      <main className="mx-auto max-w-5xl px-4 py-12 md:px-6">
-        <div className="flex flex-col md:flex-row md:items-end justify-between gap-6">
-          <div className="max-w-2xl">
-            <h1 className="font-display text-4xl font-extrabold md:text-6xl tracking-tight">Real-time Call Guard</h1>
-            <p className="mt-4 text-lg text-muted-foreground">Keep this page open during suspicious calls. VoiceGuard will listen through your speaker/mic and alert you instantly if it detects a scam.</p>
+      <main className="mx-auto max-w-6xl px-4 py-10 md:px-6">
+        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+          <div>
+            <h1 className="font-display text-4xl font-extrabold md:text-5xl tracking-tight">
+              Real-time <span className="text-primary">Voice Guard</span>
+            </h1>
+            <p className="mt-2 text-muted-foreground max-w-xl">
+              Point your laptop mic at the call. Every {CHUNK_SECONDS} seconds VoiceGuard sends
+              fresh audio to the AI-detection engine and rates it on a 1–100 scale.
+            </p>
           </div>
-          <div className="flex items-center gap-3 rounded-2xl bg-card border p-4 shadow-sm">
-             <div className={`h-3 w-3 rounded-full ${active ? "bg-danger animate-pulse" : "bg-muted"}`} />
-             <span className="text-sm font-bold uppercase tracking-wider">{active ? "System Monitoring" : "System Standby"}</span>
+          <div className="flex items-center gap-3 rounded-2xl border bg-card p-4 shadow-sm">
+            <div
+              className={`h-3 w-3 rounded-full ${active ? "animate-pulse" : "bg-muted"}`}
+              style={{ backgroundColor: active ? tone.hex : undefined }}
+            />
+            <span className="text-sm font-bold uppercase tracking-wider">
+              {active ? (analyzing ? "Analyzing…" : "Monitoring") : "Standby"}
+            </span>
           </div>
         </div>
 
-        <div className="mt-12 grid gap-8 lg:grid-cols-[1fr_380px]">
-          <div className="relative overflow-hidden rounded-[32px] border bg-card p-10 text-center shadow-sm">
-            <div className="absolute top-0 left-0 h-1 w-full bg-muted overflow-hidden">
-               {active && <div className="h-full bg-primary animate-progress-fast" style={{ width: '100%' }} />}
-            </div>
-            
-            <div className="mx-auto relative">
-              <div className={`mx-auto grid h-40 w-40 place-items-center rounded-full transition-all duration-500 ${active ? "bg-danger/10 scale-110" : "bg-primary/5"}`}>
-                <div className={`grid h-32 w-32 place-items-center rounded-full shadow-2xl transition-all ${active ? "bg-danger text-white rotate-12" : "bg-primary text-white"}`}>
-                  {active ? <Square className="h-10 w-10 fill-current" /> : <Mic className="h-10 w-10" />}
+        <div className="mt-8 grid gap-6 lg:grid-cols-[1fr_360px]">
+          {/* ── Stage ── */}
+          <div
+            className={`relative overflow-hidden rounded-[32px] border p-6 sm:p-10 text-center shadow-xl transition-all duration-1000 ${ai >= 60 && active ? "alert-shake" : ""}`}
+            style={{
+              background: active
+                ? `radial-gradient(1200px 600px at 50% -10%, color-mix(in oklab, ${tone.hex} 14%, var(--card)), var(--card) 60%)`
+                : "var(--card)",
+              borderColor: `color-mix(in oklab, ${tone.hex} 30%, transparent)`,
+            }}
+          >
+            {/* Scanning sweep when active */}
+            {active && (
+              <div className="pointer-events-none absolute inset-0 overflow-hidden rounded-[32px]">
+                <div
+                  className="scan-sweep absolute inset-y-0 w-1/3"
+                  style={{
+                    background: `linear-gradient(90deg, transparent, color-mix(in oklab, ${tone.hex} 12%, transparent))`,
+                  }}
+                />
+              </div>
+            )}
+            {ai >= 60 && active && (
+              <div
+                className="pointer-events-none absolute inset-0 rounded-[32px] alert-vignette"
+                style={{
+                  boxShadow: `inset 0 0 120px color-mix(in oklab, ${tone.hex} 45%, transparent)`,
+                }}
+              />
+            )}
+
+            <div className="relative">
+              {/* Waveform */}
+              <div className="relative mx-auto h-24 w-full max-w-xl overflow-hidden rounded-2xl border bg-background/60">
+                <canvas ref={canvasRef} className="h-full w-full" />
+                <div className="absolute left-3 top-2 flex items-center gap-1.5 rounded-full bg-background/80 px-2 py-0.5 text-[10px] font-black uppercase tracking-widest text-muted-foreground">
+                  <span
+                    className="h-1.5 w-1.5 rounded-full"
+                    style={{
+                      backgroundColor: active ? (analyzing ? COLORS.warning : tone.hex) : "#94a3b8",
+                    }}
+                  />
+                  {active ? (analyzing ? "Analyzing…" : "Live mic input") : "Mic off"}
                 </div>
               </div>
-              {active && (
-                <div className="absolute top-0 left-1/2 -translate-x-1/2 h-40 w-40 rounded-full border-4 border-danger/30 animate-ping" />
-              )}
-            </div>
 
-            <h3 className="mt-8 font-display text-2xl font-bold">{active ? "Listening for scam patterns..." : "Ready to protect"}</h3>
-            <p className="mt-2 text-muted-foreground">Keep the call speaker close to your phone's microphone for best results.</p>
-            
-            <button
-              onClick={active ? stopRecording : startRecording}
-              className={`tap-target mt-8 inline-flex items-center gap-3 rounded-full px-10 py-4 text-lg font-bold shadow-xl transition-all hover:scale-105 active:scale-95 ${
-                active ? "bg-card border-2 border-danger text-danger hover:bg-danger/5" : "bg-primary text-white hover:bg-primary/90"
-              }`}
-            >
-              {active ? "Stop Protection" : "Start Live Guard"}
-            </button>
-
-            <div className="mt-12 border-t pt-8">
-              <div className="flex items-center justify-between">
-                <p className="text-xs font-bold uppercase tracking-widest text-muted-foreground">Live Risk Probability</p>
-                <span className={`font-display text-2xl font-black ${riskTone(meter)}`}>{meter}%</span>
+              {/* Gauge */}
+              <div className="relative mx-auto mt-8 h-64 w-64">
+                <svg viewBox="0 0 220 220" className="h-full w-full -rotate-90">
+                  <circle
+                    cx="110"
+                    cy="110"
+                    r={R}
+                    fill="none"
+                    stroke="color-mix(in oklab, var(--color-muted) 60%, transparent)"
+                    strokeWidth="13"
+                  />
+                  <circle
+                    cx="110"
+                    cy="110"
+                    r={R}
+                    fill="none"
+                    stroke={tone.hex}
+                    strokeWidth="13"
+                    strokeLinecap="round"
+                    strokeDasharray={CIRC}
+                    strokeDashoffset={CIRC - (ai / 100) * CIRC}
+                    style={{
+                      transition:
+                        "stroke-dashoffset 1.1s cubic-bezier(0.22, 1, 0.36, 1), stroke 0.6s ease",
+                      filter: `drop-shadow(0 0 10px color-mix(in oklab, ${tone.hex} 70%, transparent))`,
+                    }}
+                  />
+                </svg>
+                <div className="absolute inset-0 grid place-items-center">
+                  <div>
+                    <div
+                      className="font-display text-6xl font-black tabular-nums leading-none"
+                      style={{
+                        color: tone.hex,
+                        textShadow: `0 0 30px color-mix(in oklab, ${tone.hex} 55%, transparent)`,
+                      }}
+                    >
+                      {displayAi}
+                      <span className="text-2xl text-muted-foreground">%</span>
+                    </div>
+                    <div
+                      className={`mt-2 text-xs font-black uppercase tracking-[0.2em] ${tone.text}`}
+                    >
+                      {tone.label}
+                    </div>
+                  </div>
+                </div>
               </div>
-              <div className="mt-4 h-6 w-full overflow-hidden rounded-full bg-muted p-1">
-                <div
-                  className={`h-full rounded-full transition-all duration-1000 ${meter >= 70 ? "bg-danger" : meter >= 40 ? "bg-warning" : "bg-safe"}`}
-                  style={{ width: `${meter}%` }}
-                />
+
+              {/* Headline / blurb */}
+              <div className="mt-6 min-h-[88px]">
+                {active ? (
+                  <>
+                    {analyzing ? (
+                      <h3 className="font-display text-2xl font-bold animate-pulse text-warning-foreground">
+                        Deep-scanning this voice…
+                      </h3>
+                    ) : (
+                      <h3 className="font-display text-2xl font-bold" style={{ color: tone.hex }}>
+                        {ai >= 60 ? <AlertTriangle className="mr-2 inline h-6 w-6" /> : null}
+                        {error
+                          ? "Detection engine offline"
+                          : ai === 0
+                            ? "Listening for a voice…"
+                            : tone.headline}
+                      </h3>
+                    )}
+                    <p className="mt-1 text-sm text-muted-foreground">
+                      {error
+                        ? "Aurigin could not score this audio. Check your plan or API credits."
+                        : ai === 0
+                          ? "Speak or play a call near the laptop mic."
+                          : tone.blurb}
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <h3 className="font-display text-2xl font-bold">Ready to protect</h3>
+                    <p className="mt-1 text-sm text-muted-foreground">
+                      Press start — the engine will score every {CHUNK_SECONDS} seconds of audio.
+                    </p>
+                  </>
+                )}
+              </div>
+
+              {/* Controls */}
+              <div className="mt-6 flex items-center justify-center gap-4">
+                <button
+                  onClick={active ? stopRecording : startRecording}
+                  className={`tap-target inline-flex items-center gap-3 rounded-full px-10 py-4 text-lg font-bold shadow-xl transition-all hover:scale-105 active:scale-95 ${
+                    active
+                      ? "border-2 bg-card text-danger hover:bg-danger/5"
+                      : "bg-primary text-white hover:bg-primary/90"
+                  }`}
+                  style={active ? { borderColor: tone.hex, color: tone.hex } : undefined}
+                >
+                  {active ? (
+                    <Square className="h-5 w-5 fill-current" />
+                  ) : (
+                    <Mic className="h-5 w-5" />
+                  )}
+                  {active ? "Stop Guard" : "Start Live Guard"}
+                </button>
+                {active && (
+                  <button
+                    onClick={analyzeWindow}
+                    disabled={analyzing}
+                    className="tap-target inline-flex items-center gap-2 rounded-full border bg-card px-6 py-4 text-sm font-bold text-primary hover:bg-primary/5 disabled:opacity-50"
+                  >
+                    <ScanSearch className="h-4 w-4" />
+                    {analyzing ? "Scanning…" : "Analyze now"}
+                  </button>
+                )}
+              </div>
+
+              {error && (
+                <div className="mt-5 rounded-xl border border-danger/40 bg-danger/10 px-4 py-3 text-sm font-semibold text-danger">
+                  {error}
+                </div>
+              )}
+
+              {/* Stats row */}
+              <div className="mt-8 grid grid-cols-3 gap-3 border-t pt-6">
+                <div>
+                  <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">
+                    Engine confidence
+                  </p>
+                  <p className={`mt-1 font-display text-xl font-black ${tone.text}`}>
+                    {lastConf > 0 ? `${lastConf}%` : "—"}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">
+                    Segments analyzed
+                  </p>
+                  <p className={`mt-1 font-display text-xl font-black ${tone.text}`}>
+                    {chunks.length}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">
+                    Live duration
+                  </p>
+                  <p className={`mt-1 font-display text-xl font-black tabular-nums ${tone.text}`}>
+                    {active ? m : "—"}
+                  </p>
+                </div>
               </div>
             </div>
           </div>
 
+          {/* ── Side panel ── */}
           <div className="flex flex-col gap-6">
             <div className="rounded-[24px] border bg-card p-6 shadow-sm">
               <h4 className="flex items-center gap-2 text-sm font-bold uppercase tracking-wider text-muted-foreground">
                 <ShieldCheck className="h-4 w-4" /> Live Analysis Log
               </h4>
-              <div className="mt-4 space-y-3 max-h-[400px] overflow-auto pr-2 custom-scrollbar">
+              <div className="mt-4 space-y-3 max-h-[420px] overflow-auto pr-2 custom-scrollbar">
                 {chunks.length === 0 && (
                   <div className="py-10 text-center border-2 border-dashed rounded-2xl">
-                    <p className="text-sm text-muted-foreground">No data yet. Start recording to see live analysis.</p>
+                    <AudioLines className="mx-auto h-8 w-8 text-muted-foreground/50" />
+                    <p className="mt-2 text-sm text-muted-foreground">
+                      No data yet. Start the guard to see live AI probability.
+                    </p>
                   </div>
                 )}
-                {chunks.map((c, i) => (
-                  <div key={i} className="rounded-xl border bg-muted/30 p-4 transition-all hover:bg-muted/50">
-                    <div className="flex items-center justify-between">
-                      <span className="font-mono text-xs font-bold text-muted-foreground">{c.time}</span>
-                      <span className={`rounded-full px-2 py-0.5 text-xs font-black ${riskTone(c.risk)} bg-white border`}>
-                        {c.risk}% Risk
-                      </span>
-                    </div>
-                    {c.words.length > 0 && (
-                      <div className="mt-2 flex flex-wrap gap-1">
-                        {c.words.map(w => (
-                          <span key={w} className="rounded-md bg-danger/10 px-1.5 py-0.5 text-[10px] font-bold text-danger uppercase">{w}</span>
-                        ))}
+                {chunks.map((c, i) => {
+                  const ct = aiTone(c.ai);
+                  return (
+                    <div
+                      key={i}
+                      className="rounded-xl border bg-muted/30 p-4 transition-all hover:bg-muted/50"
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="font-mono text-xs font-bold text-muted-foreground">
+                          {c.time}
+                        </span>
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-xs font-black ${c.unavailable ? "bg-muted text-muted-foreground" : ct.chip}`}
+                        >
+                          {c.unavailable ? "ENGINE OFFLINE" : `${c.ai}% ${ct.label}`}
+                        </span>
                       </div>
-                    )}
-                  </div>
-                ))}
+                      <div className="mt-1 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                        {c.unavailable
+                          ? "AI detection engine unavailable (credits exhausted / offline)"
+                          : `${c.verdict && c.verdict !== "unknown" ? `Model: ${c.verdict} · ` : ""}Confidence ${c.conf}%`}
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             </div>
 
             {!active && chunks.length > 0 && (
-              <div className={`rounded-[24px] border-2 p-6 shadow-lg animate-in fade-in slide-in-from-bottom-4 ${
-                avg >= 70 ? "border-danger bg-danger/5" : avg >= 40 ? "border-warning bg-warning/5" : "border-safe bg-safe/5"
-              }`}>
+              <div
+                className={`rounded-[24px] border-2 p-6 shadow-lg animate-in fade-in slide-in-from-bottom-4 ${aiTone(avg).chip.includes("text-danger") ? "border-danger bg-danger/5" : aiTone(avg).chip.includes("text-warning") ? "border-warning bg-warning/5" : "border-safe bg-safe/5"}`}
+              >
                 <h4 className="font-display text-xl font-bold flex items-center gap-2">
-                  <AlertTriangle className={avg >= 40 ? "text-danger" : "text-safe"} />
+                  <AlertTriangle className={aiTone(avg).text} />
                   Session Verdict
                 </h4>
                 <div className="mt-3">
-                  <p className="text-3xl font-black tabular-nums">{avg}% Average Risk</p>
-                  <p className="mt-1 text-sm text-muted-foreground">Based on {chunks.length} analyzed segments.</p>
+                  <p className={`text-3xl font-black tabular-nums ${aiTone(avg).text}`}>
+                    {avg}% Avg AI Probability
+                  </p>
+                  <p className={`mt-1 text-sm font-semibold ${aiTone(avg).text}`}>
+                    {aiTone(avg).label}
+                  </p>
+                  <p className="mt-1 text-sm text-muted-foreground">
+                    Based on {chunks.length} analyzed segments.
+                  </p>
                 </div>
               </div>
             )}
@@ -227,13 +671,24 @@ function LiveAnalysisPage() {
       <style>{`
         .custom-scrollbar::-webkit-scrollbar { width: 4px; }
         .custom-scrollbar::-webkit-scrollbar-thumb { background: #e5e7eb; border-radius: 10px; }
-        @keyframes progress-fast {
-          from { transform: translateX(-100%); }
-          to { transform: translateX(100%); }
+        @keyframes scan-sweep {
+          from { transform: translateX(-110%); }
+          to { transform: translateX(420%); }
         }
-        .animate-progress-fast {
-          animation: progress-fast 2s linear infinite;
+        .scan-sweep { animation: scan-sweep 2.6s linear infinite; }
+        @keyframes alert-shake {
+          0%, 100% { transform: translateX(0); }
+          20% { transform: translateX(-6px); }
+          40% { transform: translateX(6px); }
+          60% { transform: translateX(-4px); }
+          80% { transform: translateX(4px); }
         }
+        .alert-shake { animation: alert-shake 0.5s ease-in-out 2; }
+        @keyframes alert-vignette-pulse {
+          0%, 100% { opacity: 0.5; }
+          50% { opacity: 1; }
+        }
+        .alert-vignette { animation: alert-vignette-pulse 1.2s ease-in-out infinite; }
       `}</style>
     </div>
   );
