@@ -1,11 +1,21 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
-import { ShieldAlert, Banknote, PhoneOff, Users, FileWarning, Copy, ExternalLink, ChevronRight, ChevronLeft } from "lucide-react";
+import { z } from "zod";
+import { ShieldAlert, Banknote, PhoneOff, Users, FileWarning, Copy, ExternalLink, ChevronRight, ChevronLeft, Sparkles, Loader2 } from "lucide-react";
 import { toast } from "sonner";
+import { complaintService } from "@/services/complaintService";
 
 export const Route = createFileRoute("/_app/complaint")({
   head: () => ({ meta: [{ title: "File a complaint — VoiceGuard" }] }),
   component: Complaint,
+  validateSearch: z.object({
+    caller: z.string().optional().default(""),
+    amount: z.string().optional().default(""),
+    description: z.string().optional().default(""),
+    date: z.string().optional().default(""),
+    time: z.string().optional().default(""),
+    type: z.string().optional().default(""),
+  }),
 });
 
 const types = [
@@ -17,11 +27,23 @@ const types = [
 ] as const;
 
 function Complaint() {
+  const prefill = Route.useSearch();
   const [step, setStep] = useState(1);
-  const [type, setType] = useState<string>("");
-  const [form, setForm] = useState({ caller: "", date: "", time: "", amount: "", description: "", name: "", address: "", contact: "" });
+  const [type, setType] = useState<string>(prefill.type || "");
+  const [form, setForm] = useState({
+    caller: prefill.caller || "",
+    date: prefill.date || "",
+    time: prefill.time || "",
+    amount: prefill.amount || "",
+    description: prefill.description || "",
+    name: "",
+    address: "",
+    contact: "",
+  });
+  const [drafting, setDrafting] = useState(false);
+  const [aiDrafted, setAiDrafted] = useState<string | null>(null);
 
-  const text = `Subject: Complaint regarding scam call — ${type || "Phone scam"}
+  const text = aiDrafted ?? `Subject: Complaint regarding scam call — ${type || "Phone scam"}
 
 To the Cyber Crime Cell,
 
@@ -38,6 +60,30 @@ I request the cell to register my complaint and take necessary action against th
 
 Sincerely,
 ${form.name || "[Your name]"}`;
+
+  async function draftWithAI() {
+    const typeLabel = types.find((t) => t.id === type)?.label ?? "Phone scam";
+    setDrafting(true);
+    try {
+      const res = await complaintService.generate({
+        incidentType: typeLabel,
+        callerNumber: form.caller || "[caller number]",
+        date: form.date || "unknown date",
+        time: form.time || "unknown time",
+        amountLost: form.amount || "0",
+        description: form.description || "No description provided.",
+        name: form.name || "[your name]",
+        address: form.address || "[your address]",
+        contactNumber: form.contact || "[your contact]",
+      });
+      setAiDrafted(res.complaintText);
+      toast.success("AI-drafted complaint ready. Review it before submitting.");
+    } catch (err) {
+      toast.error("AI drafting failed", { description: (err as Error).message });
+    } finally {
+      setDrafting(false);
+    }
+  }
 
   return (
     <div className="mx-auto max-w-3xl">
@@ -93,7 +139,17 @@ ${form.name || "[Your name]"}`;
         )}
         {step === 5 && (
           <div>
-            <h2 className="font-display text-xl font-bold">Your complaint is ready</h2>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h2 className="font-display text-xl font-bold">Your complaint is ready</h2>
+              <button
+                onClick={draftWithAI}
+                disabled={drafting}
+                className="tap-target inline-flex items-center gap-2 rounded-md border-2 border-primary px-4 py-2 text-sm font-semibold text-primary hover:bg-primary/5 disabled:opacity-50"
+              >
+                {drafting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
+                {aiDrafted ? "Re-draft with AI" : "Auto-draft with AI"}
+              </button>
+            </div>
             <pre className="mt-4 max-h-80 overflow-auto whitespace-pre-wrap rounded-[10px] border bg-muted/40 p-4 text-sm">{text}</pre>
             <div className="mt-4 flex flex-wrap gap-3">
               <button onClick={() => { navigator.clipboard?.writeText(text); toast.success("Complaint copied to clipboard"); }} className="tap-target inline-flex items-center gap-2 rounded-md bg-primary px-5 text-sm font-semibold text-primary-foreground hover:bg-primary/90">

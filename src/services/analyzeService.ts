@@ -8,6 +8,14 @@ export interface AuriginSegment {
   result: "bonafide" | "spoofed";
 }
 
+export interface SignalBreakdown {
+  voice: number;
+  keywords: number;
+  intent: number;
+  reputation: number;
+  pattern: number;
+}
+
 export interface AnalysisResponse {
   riskLevel: "Safe" | "Suspicious" | "Dangerous";
   auriginScore: number;
@@ -23,6 +31,24 @@ export interface AnalysisResponse {
   detectedKeywords: string[];
   transcript: string;
   sharedReportSlug: string;
+  // Multi-signal scoring (§4.5)
+  combinedScore?: number;
+  riskBand?: "Low" | "Suspicious" | "High" | "Dangerous";
+  signalBreakdown?: SignalBreakdown;
+  // Report contents (§4.13)
+  scamCategory?: string;
+  recommendedActions?: string[];
+  intentAnalysis?: {
+    score: number;
+    flags: string[];
+    summary: string;
+    unavailable: boolean;
+  };
+  callerReputation?: {
+    reported: boolean;
+    reports: number;
+    scamType?: string;
+  };
 }
 
 export interface ChunkResponse {
@@ -39,9 +65,10 @@ export interface ChunkResponse {
 
 export const analyzeService = {
   // Full audio upload
-  analyze: (audioBlob: Blob) => {
+  analyze: (audioBlob: Blob, callerNumber?: string) => {
     const formData = new FormData();
     formData.append("audio", audioBlob, "recording.wav");
+    if (callerNumber?.trim()) formData.append("callerNumber", callerNumber.trim());
 
     return apiCall<AnalysisResponse>("/api/analyze", {
       method: "POST",

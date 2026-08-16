@@ -2,8 +2,28 @@ import { Router, Request, Response } from "express";
 import { db } from "../db";
 import { requireAuth } from "../middleware/auth";
 import { defaultRateLimiter } from "../middleware/rateLimiter";
+import { categorizeScam, recommendedActions, SignalBreakdown } from "../utils/scamAnalysis";
 
 const router = Router();
+
+/** Enrich a stored analysis row with derived report contents (§4.13) */
+function enrichAnalysis(row: any): any {
+  if (!row) return row;
+  const keywords: string[] = Array.isArray(row.detected_keywords) ? row.detected_keywords : [];
+  const category = row.scam_category || categorizeScam(keywords, row.transcript);
+  let signals: SignalBreakdown | null = null;
+  if (typeof row.signal_breakdown === "string") {
+    try { signals = JSON.parse(row.signal_breakdown) as SignalBreakdown; } catch { signals = null; }
+  } else if (row.signal_breakdown && typeof row.signal_breakdown === "object") {
+    signals = row.signal_breakdown as SignalBreakdown;
+  }
+  return {
+    ...row,
+    scamCategory: category,
+    recommendedActions: recommendedActions(row.risk_level, category),
+    signalBreakdown: signals,
+  };
+}
 
 /**
  * GET /api/reports/history
@@ -18,7 +38,7 @@ router.get("/history", defaultRateLimiter, requireAuth, async (req: Request, res
       .order("created_at", { ascending: false });
 
     if (error) throw error;
-    res.json(data);
+    res.json(data.map(enrichAnalysis));
   } catch (err) {
     res.status(500).json({ message: (err as Error).message });
   }
@@ -44,7 +64,7 @@ router.get("/:id", defaultRateLimiter, async (req: Request, res: Response) => {
         return res.status(410).json({ message: "Shared report has expired" });
       }
       const { data: analysis } = await db.from("analyses").select("*").eq("id", shared.analysis_id).single();
-      return res.json(analysis);
+      return res.json(enrichAnalysis(analysis));
     }
 
     // Otherwise try direct analysis ID (requires auth)
@@ -54,7 +74,7 @@ router.get("/:id", defaultRateLimiter, async (req: Request, res: Response) => {
       return res.status(404).json({ message: "Report not found" });
     }
 
-    res.json(analysis);
+    res.json(enrichAnalysis(analysis));
   } catch (err) {
     res.status(500).json({ message: (err as Error).message });
   }

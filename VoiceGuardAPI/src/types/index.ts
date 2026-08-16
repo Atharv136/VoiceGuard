@@ -15,6 +15,30 @@ export interface AnalysisResult {
   sharedReportSlug: string;
   auriginUnavailable?: boolean;
   transcriptUnavailable?: boolean;
+  // Multi-signal risk scoring (§4.5 / §10)
+  combinedScore?: number;
+  riskBand?: "Low" | "Suspicious" | "High" | "Dangerous";
+  signalBreakdown?: {
+    voice: number;
+    keywords: number;
+    intent: number;
+    reputation: number;
+    pattern: number;
+  };
+  // Report contents (§4.13)
+  scamCategory?: string;
+  recommendedActions?: string[];
+  intentAnalysis?: {
+    score: number;
+    flags: string[];
+    summary: string;
+    unavailable: boolean;
+  };
+  callerReputation?: {
+    reported: boolean;
+    reports: number;
+    scamType?: string;
+  };
 }
 
 export interface ChunkResult {

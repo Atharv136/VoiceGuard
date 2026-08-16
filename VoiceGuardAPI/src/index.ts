@@ -18,6 +18,7 @@ import phoneRoutes from "./routes/phone";
 import reportsRoutes from "./routes/reports";
 import feedbackRoutes from "./routes/feedback";
 import statisticsRoutes from "./routes/statistics";
+import familyRoutes from "./routes/family";
 import testAuriginRoutes from "./routes/testAurigin";
 import authRoutes from "./routes/auth";
 
@@ -50,6 +51,7 @@ app.use("/api/phone", phoneRoutes);
 app.use("/api/reports", reportsRoutes);
 app.use("/api/feedback", feedbackRoutes);
 app.use("/api/statistics", statisticsRoutes);
+app.use("/api/family", familyRoutes);
 app.use("/api/test-aurigin", testAuriginRoutes);
 
 // 5. Error Handling (Must be last)

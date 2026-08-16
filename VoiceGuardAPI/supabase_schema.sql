@@ -29,6 +29,15 @@ CREATE TABLE IF NOT EXISTS analyses (
 ALTER TABLE analyses ADD COLUMN IF NOT EXISTS aurigin_verdict TEXT DEFAULT 'unknown';
 ALTER TABLE analyses ADD COLUMN IF NOT EXISTS aurigin_segments JSONB DEFAULT '[]'::jsonb;
 
+-- Migration: multi-signal risk scoring (§4.5) and report contents (§4.13)
+ALTER TABLE analyses ADD COLUMN IF NOT EXISTS combined_score INTEGER;
+ALTER TABLE analyses ADD COLUMN IF NOT EXISTS scam_category TEXT;
+ALTER TABLE analyses ADD COLUMN IF NOT EXISTS signal_breakdown JSONB;
+ALTER TABLE analyses ADD COLUMN IF NOT EXISTS intent_flags TEXT[] DEFAULT '{}';
+
+-- Migration: SMS backup alert (§7.5) — emergency contact phone
+ALTER TABLE profiles ADD COLUMN IF NOT EXISTS emergency_contact_phone TEXT;
+
 
 -- 3. Shared Reports Table (For the shareable links)
 CREATE TABLE IF NOT EXISTS shared_reports (

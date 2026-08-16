@@ -7,6 +7,7 @@ export type User = {
   email: string;
   age: number;
   emergencyContact?: string;
+  emergencyPhone?: string;
 };
 
 type AuthState = {

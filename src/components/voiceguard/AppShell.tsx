@@ -12,6 +12,7 @@ import {
   LogOut,
   ShieldCheck,
   Zap,
+  Users,
 } from "lucide-react";
 import { useAuth } from "@/store/auth";
 import { OnboardingModal } from "./OnboardingModal";
@@ -26,7 +27,7 @@ const nav = [
   { to: "/phone-check", label: "Phone lookup", icon: PhoneCall },
   { to: "/live", label: "Live Guard", icon: Zap },
   { to: "/statistics", label: "Statistics", icon: BarChart3 },
-
+  { to: "/family", label: "Family alerts", icon: Users },
   { to: "/settings", label: "Settings", icon: Settings },
 ] as const;
 

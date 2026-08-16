@@ -19,6 +19,7 @@ function Signup() {
   const [pw, setPw] = useState("");
   const [age, setAge] = useState<string>("");
   const [emergency, setEmergency] = useState("");
+  const [emergencyPhone, setEmergencyPhone] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(false);
 
@@ -58,6 +59,7 @@ function Signup() {
           name,
           age: ageNum,
           emergencyContact: emergency || undefined,
+          emergencyPhone: emergencyPhone || undefined,
         }),
       });
 
@@ -116,6 +118,21 @@ function Signup() {
                 onChange={(e) => setEmergency(e.target.value)}
                 className="input"
                 placeholder="family@example.com"
+              />
+            </Field>
+            <Field
+              label="Emergency contact phone (optional)"
+              error={errors.emergencyPhone}
+              note="Used for SMS alerts when a dangerous call is detected. Add the person you trust most."
+              noteTone="muted"
+            >
+              <input
+                type="tel"
+                inputMode="tel"
+                value={emergencyPhone}
+                onChange={(e) => setEmergencyPhone(e.target.value.replace(/\D/g, ""))}
+                className="input"
+                placeholder="9876543210"
               />
             </Field>
             <button disabled={loading} className="tap-target flex w-full items-center justify-center gap-2 rounded-md bg-primary py-3 text-base font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-70">

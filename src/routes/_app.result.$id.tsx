@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { helplines } from "@/data/mock";
 import { RiskCircle } from "@/components/voiceguard/RiskCircle";
 import { ScoreBar } from "@/components/voiceguard/ScoreBar";
-import { AlertTriangle, Share2, ThumbsUp, ThumbsDown, Phone, Loader2 } from "lucide-react";
+import { AlertTriangle, Share2, ThumbsUp, ThumbsDown, Phone, Loader2, CheckCircle } from "lucide-react";
 import { toast } from "sonner";
 import { historyService, type AnalysisRecord } from "@/services/historyService";
 
@@ -51,7 +51,15 @@ function Result() {
   }
 
   const risk = record.risk_level.toLowerCase() as "safe" | "suspicious" | "dangerous";
-  const combinedScore = Math.max(record.aurigin_score, record.keyword_score);
+  const combinedScore = record.combined_score ?? Math.max(record.aurigin_score, record.keyword_score);
+  const category = record.scam_category;
+  const actions = record.recommended_actions;
+  const signals = record.signal_breakdown;
+  const complaintPrefill = {
+    caller: "",
+    amount: "",
+    description: record.transcript ? `Transcript of analyzed call (risk: ${record.risk_level}):\n\n${record.transcript.slice(0, 1500)}` : "",
+  };
 
   const plain =
     risk === "dangerous"
@@ -91,6 +99,45 @@ function Result() {
           <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" />
           <p className="text-sm font-semibold">Emergency alert has been sent to your family contact.</p>
         </div>
+      )}
+
+      {/* Multi-signal breakdown (§4.5) */}
+      {signals && (
+        <section className="rounded-[14px] border bg-card p-5 shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="font-display text-lg font-bold">Detailed risk analysis</h2>
+            <span className="font-display text-2xl font-extrabold tabular-nums">{combinedScore}<span className="text-sm text-muted-foreground">/100</span></span>
+          </div>
+          <div className="mt-4 grid gap-3 sm:grid-cols-2">
+            <SignalRow label="Voice anti-spoof" pts={signals.voice} max={25} />
+            <SignalRow label="Scam keywords" pts={signals.keywords} max={25} />
+            <SignalRow label="Intent analysis" pts={signals.intent} max={20} />
+            <SignalRow label="Caller reputation" pts={signals.reputation} max={15} />
+            <SignalRow label="Pattern detection" pts={signals.pattern} max={15} />
+          </div>
+        </section>
+      )}
+
+      {/* Scam category + recommended actions (§4.13) */}
+      {(category || (actions && actions.length > 0)) && (
+        <section className="rounded-[14px] border bg-card p-5 shadow-sm">
+          {category && (
+            <>
+              <h2 className="font-display text-lg font-bold">What kind of scam is this?</h2>
+              <p className="mt-1 text-base font-semibold text-danger">{category}</p>
+            </>
+          )}
+          {actions && actions.length > 0 && (
+            <ul className="mt-3 space-y-2">
+              {actions.map((a) => (
+                <li key={a} className="flex items-start gap-2 text-sm text-foreground/85">
+                  <CheckCircle className="mt-0.5 h-4 w-4 shrink-0 text-safe" />
+                  {a}
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
       )}
 
       <section className="rounded-[14px] border bg-card p-5 shadow-sm">
@@ -137,6 +184,13 @@ function Result() {
         >
           <Share2 className="h-4 w-4" /> Share report
         </button>
+        <Link
+          to="/complaint"
+          search={complaintPrefill}
+          className="tap-target inline-flex items-center gap-2 rounded-md border-2 border-danger px-4 text-sm font-semibold text-danger hover:bg-danger/5 transition-all"
+        >
+          <AlertTriangle className="h-4 w-4" /> File cybercrime complaint
+        </Link>
       </div>
       
       {wrong && (
@@ -160,6 +214,22 @@ function Result() {
       </div>
 
       <Link to="/dashboard" className="text-sm text-muted-foreground hover:underline">← Back to dashboard</Link>
+    </div>
+  );
+}
+
+function SignalRow({ label, pts, max }: { label: string; pts: number; max: number }) {
+  const pct = Math.round((pts / max) * 100);
+  const tone = pct >= 60 ? "bg-danger" : pct >= 30 ? "bg-warning" : "bg-safe";
+  return (
+    <div className="rounded-lg border bg-background/60 p-3">
+      <div className="flex items-baseline justify-between gap-2">
+        <p className="text-xs font-semibold text-muted-foreground">{label}</p>
+        <p className="font-mono text-xs font-bold">{pts}/{max}</p>
+      </div>
+      <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-muted">
+        <div className={`h-full ${tone} transition-[width] duration-700`} style={{ width: `${pct}%` }} />
+      </div>
     </div>
   );
 }

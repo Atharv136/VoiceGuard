@@ -6,9 +6,13 @@ import { optionalAuth } from "../middleware/auth";
 import { analyzeRateLimiter } from "../middleware/rateLimiter";
 import { getAuriginScore } from "../services/auriginService";
 import { transcribeAudio } from "../services/assemblyAIService";
+import { analyzeIntent } from "../services/geminiService";
 import { runKeywordEngine } from "../utils/keywordEngine";
 import { calculateRiskLevel } from "../utils/riskCalculator";
 import { sendEmergencyAlert } from "../services/resendService";
+import { sendSmsAlert } from "../services/smsService";
+import { lookupScamNumber } from "../utils/callerReputation";
+import { categorizeScam, recommendedActions, computeDetailedScore, IntentAnalysis } from "../utils/scamAnalysis";
 import { AnalysisResult, ChunkResult } from "../types";
 
 const router = Router();
@@ -28,6 +32,24 @@ const upload = multer({
   },
 });
 
+// Columns that may not exist yet in older DB schemas (added over time).
+// On PGRST204 we retry the insert without them, preserving the existing
+// graceful-degradation behaviour.
+const OPTIONAL_COLUMNS = [
+  "aurigin_verdict",
+  "aurigin_segments",
+  "combined_score",
+  "scam_category",
+  "signal_breakdown",
+  "intent_flags",
+];
+
+function withoutOptionalColumns(insert: Record<string, unknown>): Record<string, unknown> {
+  const copy = { ...insert };
+  for (const col of OPTIONAL_COLUMNS) delete copy[col];
+  return copy;
+}
+
 /**
  * POST /api/analyze
  * Full audio analysis endpoint.
@@ -42,6 +64,7 @@ router.post("/", analyzeRateLimiter, optionalAuth, upload.single("audio"), async
     const audioBuffer = req.file.buffer;
     const mimeType = req.file.mimetype;
     const originalName = req.file.originalname;
+    const callerNumber = ((req.body.callerNumber as string) || "").replace(/\D/g, "");
 
     if (audioBuffer.length > AURIGIN_MAX_BYTES) {
       res.status(413).json({ message: "Audio file exceeds the 5 MB limit (Aurigin API max). Please use a shorter recording or compress it." });
@@ -53,10 +76,10 @@ router.post("/", analyzeRateLimiter, optionalAuth, upload.single("audio"), async
     const [auriginData, assemblyData] = await Promise.all([
       getAuriginScore(audioBuffer, mimeType, originalName).catch(err => {
         console.error("[Analyze] Uncaught Aurigin Error:", err);
-        return { 
-          score: 50, verdict: "unknown", confidence: 0, segments: [], 
+        return {
+          score: 50, verdict: "unknown", confidence: 0, segments: [],
           model: "unknown", audioDuration: 0, processingTime: 0, warnings: [], predictionId: "unknown",
-          unavailable: true 
+          unavailable: true
         };
       }),
       transcribeAudio(audioBuffer).catch(err => {
@@ -69,9 +92,32 @@ router.post("/", analyzeRateLimiter, optionalAuth, upload.single("audio"), async
     // 2. Run Keyword Engine on transcript
     const { detectedKeywords, keywordScore } = runKeywordEngine(assemblyData.transcript);
 
-    // 3. Final Risk Assessment
+    // 3. Multi-signal scoring (§4.5 / §10): voice + keywords + intent + reputation + pattern
+    let intent: IntentAnalysis | null = null;
+    try {
+      intent = await analyzeIntent(assemblyData.transcript);
+    } catch (err) {
+      console.error("[Analyze] Intent analysis skipped:", (err as Error).message);
+    }
+
+    const reputation = callerNumber.length >= 10 ? lookupScamNumber(callerNumber) : null;
+
+    const detailed = computeDetailedScore({
+      auriginScore: auriginData.score,
+      detectedKeywords,
+      intentScore: intent?.score ?? 0,
+      reputationReports: reputation?.reports ?? 0,
+      callerNumber,
+      transcript: assemblyData.transcript,
+    });
+
+    // 4. Final Risk Assessment — existing 3-level logic unchanged (backward compatible)
     const riskLevel = calculateRiskLevel(auriginData.score, keywordScore);
     const slug = uuidv4();
+
+    // 5. Report contents (§4.13): scam category + recommended actions
+    const scamCategory = categorizeScam(detectedKeywords, assemblyData.transcript);
+    const recommended = recommendedActions(riskLevel, scamCategory);
 
     const result: AnalysisResult = {
       riskLevel,
@@ -89,13 +135,25 @@ router.post("/", analyzeRateLimiter, optionalAuth, upload.single("audio"), async
       transcript: assemblyData.transcript,
       sharedReportSlug: slug,
       auriginUnavailable: auriginData.unavailable,
-      transcriptUnavailable: assemblyData.unavailable
+      transcriptUnavailable: assemblyData.unavailable,
+      // Multi-signal results
+      combinedScore: detailed.combinedScore,
+      riskBand: detailed.band,
+      signalBreakdown: detailed.signals,
+      scamCategory,
+      recommendedActions: recommended,
+      intentAnalysis: intent
+        ? { score: intent.score, flags: intent.flags, summary: intent.summary, unavailable: intent.unavailable }
+        : { score: 0, flags: [], summary: "Intent analysis unavailable.", unavailable: true },
+      callerReputation: reputation
+        ? { reported: reputation.reported, reports: reputation.reports, scamType: reputation.type }
+        : undefined,
     };
 
-    // 4. Save to Database (Always save so the result page can fetch it)
+    // 6. Save to Database (Always save so the result page can fetch it)
     const auriginVerdict = (auriginData as any).verdict ?? "unknown";
     const auriginSegments = (auriginData as any).segments ?? [];
-    const insertData: any = {
+    const insertData: Record<string, unknown> = {
       risk_level: riskLevel,
       aurigin_score: auriginData.score,
       aurigin_verdict: auriginVerdict,
@@ -103,9 +161,14 @@ router.post("/", analyzeRateLimiter, optionalAuth, upload.single("audio"), async
       keyword_score: keywordScore,
       detected_keywords: detectedKeywords,
       transcript: assemblyData.transcript,
-      shared_report_slug: slug
+      shared_report_slug: slug,
+      // Multi-signal results (optional columns — stripped on PGRST204)
+      combined_score: detailed.combinedScore,
+      scam_category: scamCategory,
+      signal_breakdown: JSON.stringify(detailed.signals),
+      intent_flags: intent?.flags ?? [],
     };
-    
+
     // Attach to user profile if they are logged in via Supabase
     if (req.user) {
       insertData.user_id = req.user.id;
@@ -113,21 +176,11 @@ router.post("/", analyzeRateLimiter, optionalAuth, upload.single("audio"), async
 
     const { data: analysis, error: aError } = await db.from("analyses").insert(insertData).select().single();
 
-    // Fallback: if the DB schema predates aurigin_verdict/aurigin_segments (PGRST204),
+    // Fallback: if the DB schema predates optional columns (PGRST204),
     // retry the insert with only the base columns so reports still get saved.
     if (aError && aError.code === "PGRST204") {
-      console.warn("[Analyze] Schema missing new columns — retrying insert without aurigin_verdict/aurigin_segments");
-      const fallbackInsert: any = {
-        risk_level: riskLevel,
-        aurigin_score: auriginData.score,
-        keyword_score: keywordScore,
-        detected_keywords: detectedKeywords,
-        transcript: assemblyData.transcript,
-        shared_report_slug: slug
-      };
-      if (req.user) {
-        fallbackInsert.user_id = req.user.id;
-      }
+      console.warn("[Analyze] Schema missing optional columns — retrying insert without them");
+      const fallbackInsert = withoutOptionalColumns(insertData);
       const retry = await db.from("analyses").insert(fallbackInsert).select().single();
       if (!retry.error && retry.data) {
         await db.from("shared_reports").insert({
@@ -140,16 +193,8 @@ router.post("/", analyzeRateLimiter, optionalAuth, upload.single("audio"), async
     } else if (aError && aError.code === "23503" && req.user) {
       // FK violation — user profile row is missing. Retry without user_id so the report still saves.
       console.warn("[Analyze] User profile missing (23503) — retrying insert without user_id");
-      const orphanInsert: any = {
-        risk_level: riskLevel,
-        aurigin_score: auriginData.score,
-        aurigin_verdict: auriginVerdict,
-        aurigin_segments: auriginSegments,
-        keyword_score: keywordScore,
-        detected_keywords: detectedKeywords,
-        transcript: assemblyData.transcript,
-        shared_report_slug: slug
-      };
+      const orphanInsert = withoutOptionalColumns({ ...insertData });
+      delete orphanInsert.user_id;
       const retry = await db.from("analyses").insert(orphanInsert).select().single();
       if (!retry.error && retry.data) {
         await db.from("shared_reports").insert({
@@ -165,14 +210,24 @@ router.post("/", analyzeRateLimiter, optionalAuth, upload.single("audio"), async
         slug: slug
       });
 
-      // 5. Emergency Notification (Only for logged-in users with a profile)
+      // 7. Emergency Notification (Only for logged-in users with a profile)
       if (req.user && riskLevel === "Dangerous") {
-        const { data: profile } = await db.from("profiles").select("full_name, emergency_contact_email").eq("id", req.user.id).single();
+        const { data: profile } = await db.from("profiles").select("full_name, emergency_contact_email, emergency_contact_phone").eq("id", req.user.id).single();
+        // Email alert (primary channel)
         if (profile?.emergency_contact_email) {
           await sendEmergencyAlert({
             userName: profile.full_name,
             emergencyEmail: profile.emergency_contact_email,
             riskLevel: "DANGEROUS",
+            detectedKeywords,
+            reportUrl: `${process.env.FRONTEND_URL}/result/${slug}`
+          });
+        }
+        // SMS backup alert (§7.5) — Twilio, for elderly users who may not check email
+        if (profile?.emergency_contact_phone) {
+          await sendSmsAlert({
+            userName: profile.full_name,
+            emergencyPhone: profile.emergency_contact_phone,
             detectedKeywords,
             reportUrl: `${process.env.FRONTEND_URL}/result/${slug}`
           });

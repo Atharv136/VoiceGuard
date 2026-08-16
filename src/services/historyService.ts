@@ -1,4 +1,5 @@
 import { apiCall } from "./_base";
+import type { SignalBreakdown } from "./analyzeService";
 
 export interface AnalysisRecord {
   id: string;
@@ -11,6 +12,11 @@ export interface AnalysisRecord {
   detected_keywords: string[];
   transcript: string;
   shared_report_slug: string;
+  // Multi-signal scoring (§4.5) + report contents (§4.13)
+  combined_score?: number;
+  scam_category?: string;
+  signal_breakdown?: SignalBreakdown | null;
+  recommended_actions?: string[];
 }
 
 export const historyService = {

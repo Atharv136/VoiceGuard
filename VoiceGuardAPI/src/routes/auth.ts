@@ -10,7 +10,7 @@ const router = Router();
  */
 router.post("/signup", defaultRateLimiter, async (req: Request, res: Response) => {
   try {
-    const { email, password, name, age, emergencyContact } = req.body;
+    const { email, password, name, age, emergencyContact, emergencyPhone } = req.body;
 
     if (!email || !password || !name) {
       return res.status(400).json({ message: "email, password, and name are required" });
@@ -35,8 +35,10 @@ router.post("/signup", defaultRateLimiter, async (req: Request, res: Response) =
       id: userId,
       full_name: name,
       emergency_contact_email: emergencyContact || null,
+      emergency_contact_phone: emergencyPhone ? String(emergencyPhone).replace(/\D/g, "") || null : null,
     });
     if (profileError) {
+      // Tolerant: if the column doesn't exist yet in the schema, log and continue
       console.error("[Auth/Signup] Profile save failed:", profileError.message);
     }
 
@@ -58,6 +60,7 @@ router.post("/signup", defaultRateLimiter, async (req: Request, res: Response) =
         name,
         age: Number(age) || 30,
         emergencyContact: emergencyContact || undefined,
+        emergencyPhone: emergencyPhone ? String(emergencyPhone).replace(/\D/g, "") : undefined,
       },
     });
   } catch (err) {
@@ -87,7 +90,7 @@ router.post("/login", defaultRateLimiter, async (req: Request, res: Response) =>
     // Fetch profile for extra user details
     const { data: profile } = await db
       .from("profiles")
-      .select("full_name, emergency_contact_email")
+      .select("full_name, emergency_contact_email, emergency_contact_phone")
       .eq("id", data.user.id)
       .single();
 
@@ -99,6 +102,7 @@ router.post("/login", defaultRateLimiter, async (req: Request, res: Response) =>
         name: profile?.full_name || data.user.user_metadata?.full_name || email.split("@")[0],
         age: 30,
         emergencyContact: profile?.emergency_contact_email || undefined,
+        emergencyPhone: profile?.emergency_contact_phone || undefined,
       },
     });
   } catch (err) {

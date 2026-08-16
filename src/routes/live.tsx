@@ -10,6 +10,8 @@ import {
   AudioLines,
   Radar,
   ScanSearch,
+  Volume2,
+  VolumeX,
 } from "lucide-react";
 import { analyzeService, type ChunkResponse } from "@/services/analyzeService";
 import { toast } from "sonner";
@@ -113,6 +115,38 @@ function useCountUp(target: number, duration = 800) {
 
 const CHUNK_SECONDS = 8;
 
+// ── Audible alert (§4.8) — Web Audio beep, no asset files needed ──
+let beepCtx: AudioContext | null = null;
+
+function playAlertBeep(times: number) {
+  try {
+    if (!beepCtx) {
+      const Ctx: typeof AudioContext =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      beepCtx = new Ctx();
+    }
+    if (beepCtx.state === "suspended") beepCtx.resume();
+    const now = beepCtx.currentTime;
+    for (let i = 0; i < times; i++) {
+      const osc = beepCtx.createOscillator();
+      const gain = beepCtx.createGain();
+      osc.type = "square";
+      osc.frequency.value = 880;
+      const start = now + i * 0.28;
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.exponentialRampToValueAtTime(0.12, start + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.18);
+      osc.connect(gain);
+      gain.connect(beepCtx.destination);
+      osc.start(start);
+      osc.stop(start + 0.2);
+    }
+  } catch {
+    /* audio unavailable — visual alert still works */
+  }
+}
+
 function LiveAnalysisPage() {
   const [active, setActive] = useState(false);
   const [chunks, setChunks] = useState<Chunk[]>([]);
@@ -120,6 +154,7 @@ function LiveAnalysisPage() {
   const [analyzing, setAnalyzing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [elapsed, setElapsed] = useState(0);
+  const [soundOn, setSoundOn] = useState(true);
 
   const ctxRef = useRef<AudioContext | null>(null);
   const sourceRef = useRef<MediaStreamAudioSourceNode | null>(null);
@@ -133,6 +168,10 @@ function LiveAnalysisPage() {
   const sessionRef = useRef(0);
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const lastAlertTierRef = useRef(0);
+  const lastBeepAtRef = useRef(0);
+  const soundOnRef = useRef(true);
+  useEffect(() => { soundOnRef.current = soundOn; }, [soundOn]);
 
   const tone = aiTone(ai);
   const displayAi = useCountUp(ai);
@@ -192,6 +231,14 @@ function LiveAnalysisPage() {
             duration: 4000,
           });
         }
+        // Audible beep (§4.8) — beep on risk tier changes or once per 30s at the same tier
+        const tier = p >= 60 ? 2 : p >= 40 ? 1 : 0;
+        const now = Date.now();
+        if (soundOnRef.current && tier > 0 && (tier > lastAlertTierRef.current || now - lastBeepAtRef.current > 30_000)) {
+          playAlertBeep(tier === 2 ? 3 : 1);
+          lastBeepAtRef.current = now;
+        }
+        if (tier !== lastAlertTierRef.current) lastAlertTierRef.current = tier;
       }
     } catch (err) {
       console.error("Analysis error:", err);
@@ -223,6 +270,8 @@ function LiveAnalysisPage() {
       setAi(0);
       setError(null);
       setElapsed(0);
+      lastAlertTierRef.current = 0;
+      lastBeepAtRef.current = 0;
 
       const source = ctx.createMediaStreamSource(stream);
       const processor = ctx.createScriptProcessor(4096, 1, 1);
@@ -378,6 +427,16 @@ function LiveAnalysisPage() {
               {m}
             </span>
           )}
+          <button
+            onClick={() => setSoundOn((s) => !s)}
+            className={`tap-target inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-bold transition-colors ${
+              soundOn ? "text-foreground hover:bg-muted" : "text-muted-foreground hover:bg-muted"
+            }`}
+            title={soundOn ? "Sound alerts on — click to mute" : "Sound alerts off — click to enable"}
+          >
+            {soundOn ? <Volume2 className="h-3.5 w-3.5" /> : <VolumeX className="h-3.5 w-3.5" />}
+            {soundOn ? "Sound on" : "Muted"}
+          </button>
         </div>
       </div>
 

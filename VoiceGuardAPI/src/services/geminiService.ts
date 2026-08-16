@@ -1,5 +1,6 @@
 import { GoogleGenerativeAI } from "@google/generative-ai";
 import { ComplaintPayload } from "../types";
+import { heuristicIntent, INTENT_FLAG_LABELS, IntentAnalysis } from "../utils/scamAnalysis";
 
 const GEMINI_KEY = process.env.GEMINI_API_KEY ?? "";
 
@@ -75,4 +76,79 @@ ${p.name}
 ${p.address}
 ${p.contactNumber}
 Date: ${p.date}`;
+}
+
+const INTENT_TIMEOUT_MS = 12_000;
+
+const INTENT_SYSTEM_PROMPT = `You analyze phone call transcripts for scam intent. Focus on the Indian scam context (digital arrest, KYC fraud, OTP theft, family emergency voice cloning, lottery fraud).
+
+Respond with ONLY a JSON object, no commentary, in this exact shape:
+{
+  "asksForMoney": boolean,
+  "threatensOrUrgency": boolean,
+  "requestsPersonalInfo": boolean,
+  "impersonatesAuthority": boolean,
+  "summary": "one sentence"
+}`;
+
+/**
+ * LLM-based intent analysis (spec §10 signal #3, max 20 pts).
+ * Uses Gemini; falls back to keyword heuristics when the key is missing,
+ * the call fails, or it takes longer than INTENT_TIMEOUT_MS.
+ */
+export async function analyzeIntent(transcript: string): Promise<IntentAnalysis> {
+  if (!transcript || transcript.trim().length === 0) {
+    return { score: 0, flags: [], summary: "No transcript available for intent analysis.", unavailable: false };
+  }
+
+  if (!GEMINI_KEY) {
+    return heuristicIntent(transcript);
+  }
+
+  try {
+    const genAI = new GoogleGenerativeAI(GEMINI_KEY);
+    const model = genAI.getGenerativeModel({ model: "gemini-1.5-flash" });
+
+    const result = await Promise.race([
+      model.generateContent([
+        { text: INTENT_SYSTEM_PROMPT },
+        { text: `Transcript:\n${transcript.slice(0, 4000)}` },
+      ]),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), INTENT_TIMEOUT_MS)),
+    ]);
+
+    if (!result) {
+      console.warn("[Gemini] Intent analysis timed out — using heuristic fallback");
+      return heuristicIntent(transcript);
+    }
+
+    const raw = result.response.text();
+    const match = raw.match(/\{[\s\S]*\}/);
+    if (!match) return heuristicIntent(transcript);
+
+    const parsed = JSON.parse(match[0]) as {
+      asksForMoney?: boolean;
+      threatensOrUrgency?: boolean;
+      requestsPersonalInfo?: boolean;
+      impersonatesAuthority?: boolean;
+      summary?: string;
+    };
+
+    const flags: string[] = [];
+    let score = 0;
+    if (parsed.asksForMoney) { score += 8; flags.push(INTENT_FLAG_LABELS.money); }
+    if (parsed.threatensOrUrgency) { score += 7; flags.push(INTENT_FLAG_LABELS.threat); }
+    if (parsed.requestsPersonalInfo) { score += 5; flags.push(INTENT_FLAG_LABELS.personalInfo); }
+    if (parsed.impersonatesAuthority) { score += 8; flags.push(INTENT_FLAG_LABELS.authority); }
+
+    return {
+      score: Math.min(20, score),
+      flags,
+      summary: typeof parsed.summary === "string" ? parsed.summary : flags.join(", ") || "No scam intent detected.",
+      unavailable: false,
+    };
+  } catch (err) {
+    console.error("[Gemini] Intent analysis failed:", (err as Error).message);
+    return heuristicIntent(transcript);
+  }
 }

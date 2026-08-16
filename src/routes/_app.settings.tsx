@@ -12,6 +12,7 @@ function Settings() {
   const { user, updateUser, setOnboardingDone, logout } = useAuth();
   const navigate = useNavigate();
   const [emergency, setEmergency] = useState(user?.emergencyContact ?? "");
+  const [emergencyPhone, setEmergencyPhone] = useState(user?.emergencyPhone ?? "");
   const [age, setAge] = useState(String(user?.age ?? ""));
   const [notif, setNotif] = useState({ email: true, sms: false, push: true });
 
@@ -19,10 +20,16 @@ function Settings() {
     <div className="mx-auto max-w-3xl space-y-6">
       <h1 className="font-display text-3xl font-extrabold">Settings</h1>
 
-      <Card title="Emergency contact" desc="The person we alert when a dangerous call is detected on your account.">
-        <div className="flex flex-col gap-3 sm:flex-row">
-          <input value={emergency} onChange={(e) => setEmergency(e.target.value)} placeholder="family@example.com" className="flex-1 rounded-md border bg-background p-3 text-base outline-none focus:border-primary" />
-          <button onClick={() => { updateUser({ emergencyContact: emergency }); toast.success("Emergency contact updated"); }} className="tap-target rounded-md bg-primary px-5 text-sm font-semibold text-primary-foreground hover:bg-primary/90">Save</button>
+      <Card title="Emergency contact" desc="The person we alert when a dangerous call is detected on your account. Email is the primary channel; SMS is used as a backup for fast notification.">
+        <div className="space-y-3">
+          <div className="flex flex-col gap-3 sm:flex-row">
+            <input value={emergency} onChange={(e) => setEmergency(e.target.value)} placeholder="family@example.com" className="flex-1 rounded-md border bg-background p-3 text-base outline-none focus:border-primary" />
+            <button onClick={() => { updateUser({ emergencyContact: emergency }); toast.success("Emergency email updated"); }} className="tap-target rounded-md bg-primary px-5 text-sm font-semibold text-primary-foreground hover:bg-primary/90">Save email</button>
+          </div>
+          <div className="flex flex-col gap-3 sm:flex-row">
+            <input value={emergencyPhone} onChange={(e) => setEmergencyPhone(e.target.value.replace(/\D/g, ""))} placeholder="Emergency phone (e.g. 9876543210) — for SMS alerts" inputMode="tel" className="flex-1 rounded-md border bg-background p-3 text-base outline-none focus:border-primary" />
+            <button onClick={() => { updateUser({ emergencyPhone }); toast.success("Emergency phone updated — SMS alerts will use this number"); }} className="tap-target rounded-md bg-primary px-5 text-sm font-semibold text-primary-foreground hover:bg-primary/90">Save phone</button>
+          </div>
         </div>
       </Card>
 

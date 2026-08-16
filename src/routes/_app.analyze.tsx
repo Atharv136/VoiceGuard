@@ -1,6 +1,6 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useRef, useState } from "react";
-import { Upload, FileAudio, X, AlertTriangle, CheckCircle, AlertOctagon, ChevronDown } from "lucide-react";
+import { Upload, FileAudio, X, AlertTriangle, CheckCircle, AlertOctagon, ChevronDown, PhoneCall } from "lucide-react";
 import { AnalysisProgress } from "@/components/voiceguard/AnalysisProgress";
 import { toast } from "sonner";
 import { analyzeService, type AnalysisResponse } from "@/services/analyzeService";
@@ -22,6 +22,7 @@ function highlight(text: string, keywords: string[]) {
 function Analyze() {
   const navigate = useNavigate();
   const [file, setFile] = useState<File | null>(null);
+  const [caller, setCaller] = useState("");
   const [running, setRunning] = useState(false);
   const [result, setResult] = useState<AnalysisResponse | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -48,7 +49,7 @@ function Analyze() {
     setResult(null);
 
     try {
-      const res = await analyzeService.analyze(file);
+      const res = await analyzeService.analyze(file, caller);
       await new Promise((r) => setTimeout(r, 2800));
       setResult(res);
     } catch (err: any) {
@@ -116,6 +117,17 @@ function Analyze() {
             </div>
           )}
 
+          <div className="mt-4 flex items-center gap-3 rounded-[12px] border bg-card p-4">
+            <PhoneCall className="h-5 w-5 text-primary shrink-0" />
+            <input
+              value={caller}
+              onChange={(e) => setCaller(e.target.value)}
+              placeholder="Caller number (optional) — used for reputation & pattern scoring"
+              inputMode="tel"
+              className="w-full bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+            />
+          </div>
+
           <button
             onClick={start}
             disabled={!file}
@@ -159,6 +171,66 @@ function Analyze() {
               tone={result.keywordScore >= 60 ? "danger" : result.keywordScore >= 30 ? "primary" : "safe"}
             />
           </div>
+
+          {/* Multi-signal detailed score (§4.5) */}
+          {result.signalBreakdown && (
+            <section className="rounded-[14px] border bg-card p-5 shadow-sm">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <h2 className="font-display text-lg font-bold">Detailed risk analysis</h2>
+                <div className="flex items-center gap-2">
+                  <span className="rounded-full bg-primary/10 px-3 py-1 text-xs font-bold text-primary">
+                    Band: {result.riskBand}
+                  </span>
+                  <span className="font-display text-2xl font-extrabold tabular-nums">{result.combinedScore}<span className="text-sm text-muted-foreground">/100</span></span>
+                </div>
+              </div>
+              <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                <SignalRow label="Voice anti-spoof" pts={result.signalBreakdown.voice} max={25} />
+                <SignalRow label="Scam keywords" pts={result.signalBreakdown.keywords} max={25} />
+                <SignalRow label="Intent analysis" pts={result.signalBreakdown.intent} max={20} />
+                <SignalRow label="Caller reputation" pts={result.signalBreakdown.reputation} max={15} />
+                <SignalRow label="Pattern detection" pts={result.signalBreakdown.pattern} max={15} />
+              </div>
+              {result.callerReputation?.reported && (
+                <p className="mt-3 rounded-lg bg-danger/10 px-3 py-2 text-xs font-semibold text-danger">
+                  ⚠ This caller number appears in our scam database ({result.callerReputation.reports} reports).
+                </p>
+              )}
+            </section>
+          )}
+
+          {/* Intent analysis (§4.5) */}
+          {result.intentAnalysis && result.intentAnalysis.flags.length > 0 && (
+            <section className="rounded-[14px] border bg-card p-5 shadow-sm">
+              <h2 className="font-display text-lg font-bold">Scam intent detected</h2>
+              <div className="mt-3 flex flex-wrap gap-2">
+                {result.intentAnalysis.flags.map((f) => (
+                  <span key={f} className="rounded-full bg-warning/15 px-3 py-1 text-xs font-bold text-warning-foreground">{f}</span>
+                ))}
+              </div>
+              {result.intentAnalysis.summary && (
+                <p className="mt-3 text-sm text-muted-foreground">{result.intentAnalysis.summary}</p>
+              )}
+            </section>
+          )}
+
+          {/* Scam category + recommended actions (§4.13) */}
+          {result.scamCategory && (
+            <section className="rounded-[14px] border bg-card p-5 shadow-sm">
+              <h2 className="font-display text-lg font-bold">What kind of scam is this?</h2>
+              <p className="mt-1 text-base font-semibold text-danger">{result.scamCategory}</p>
+              {result.recommendedActions && result.recommendedActions.length > 0 && (
+                <ul className="mt-3 space-y-2">
+                  {result.recommendedActions.map((a) => (
+                    <li key={a} className="flex items-start gap-2 text-sm text-foreground/85">
+                      <CheckCircle className="mt-0.5 h-4 w-4 shrink-0 text-safe" />
+                      {a}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          )}
 
           {/* Full Aurigin Prediction */}
           <section className="rounded-[14px] border bg-card p-5 shadow-sm">
@@ -277,6 +349,22 @@ function Analyze() {
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+function SignalRow({ label, pts, max }: { label: string; pts: number; max: number }) {
+  const pct = Math.round((pts / max) * 100);
+  const tone = pct >= 60 ? "bg-danger" : pct >= 30 ? "bg-warning" : "bg-safe";
+  return (
+    <div className="rounded-lg border bg-background/60 p-3">
+      <div className="flex items-baseline justify-between gap-2">
+        <p className="text-xs font-semibold text-muted-foreground">{label}</p>
+        <p className="font-mono text-xs font-bold">{pts}/{max}</p>
+      </div>
+      <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-muted">
+        <div className={`h-full ${tone} transition-[width] duration-700`} style={{ width: `${pct}%` }} />
+      </div>
     </div>
   );
 }
