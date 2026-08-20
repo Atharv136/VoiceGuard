@@ -10,7 +10,7 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as SignupRouteImport } from './routes/signup'
-import { Route as SafetyCheckRouteImport } from './routes/safety-check'
+import { Route as ScamRiskCheckerRouteImport } from './routes/scam-risk-checker'
 import { Route as PricingRouteImport } from './routes/pricing'
 import { Route as PhrasesRouteImport } from './routes/phrases'
 import { Route as PhoneCheckRouteImport } from './routes/phone-check'
@@ -23,6 +23,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as AppStatisticsRouteImport } from './routes/_app.statistics'
 import { Route as AppSettingsRouteImport } from './routes/_app.settings'
 import { Route as AppHistoryRouteImport } from './routes/_app.history'
+import { Route as AppFamilyRouteImport } from './routes/_app.family'
 import { Route as AppDashboardRouteImport } from './routes/_app.dashboard'
 import { Route as AppComplaintRouteImport } from './routes/_app.complaint'
 import { Route as AppAnalyzeRouteImport } from './routes/_app.analyze'
@@ -33,9 +34,9 @@ const SignupRoute = SignupRouteImport.update({
   path: '/signup',
   getParentRoute: () => rootRouteImport,
 } as any)
-const SafetyCheckRoute = SafetyCheckRouteImport.update({
-  id: '/safety-check',
-  path: '/safety-check',
+const ScamRiskCheckerRoute = ScamRiskCheckerRouteImport.update({
+  id: '/scam-risk-checker',
+  path: '/scam-risk-checker',
   getParentRoute: () => rootRouteImport,
 } as any)
 const PricingRoute = PricingRouteImport.update({
@@ -97,6 +98,11 @@ const AppHistoryRoute = AppHistoryRouteImport.update({
   path: '/history',
   getParentRoute: () => AppRoute,
 } as any)
+const AppFamilyRoute = AppFamilyRouteImport.update({
+  id: '/family',
+  path: '/family',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppDashboardRoute = AppDashboardRouteImport.update({
   id: '/dashboard',
   path: '/dashboard',
@@ -127,11 +133,12 @@ export interface FileRoutesByFullPath {
   '/phone-check': typeof PhoneCheckRoute
   '/phrases': typeof PhrasesRoute
   '/pricing': typeof PricingRoute
-  '/safety-check': typeof SafetyCheckRoute
+  '/scam-risk-checker': typeof ScamRiskCheckerRoute
   '/signup': typeof SignupRoute
   '/analyze': typeof AppAnalyzeRoute
   '/complaint': typeof AppComplaintRoute
   '/dashboard': typeof AppDashboardRoute
+  '/family': typeof AppFamilyRoute
   '/history': typeof AppHistoryRoute
   '/settings': typeof AppSettingsRoute
   '/statistics': typeof AppStatisticsRoute
@@ -146,11 +153,12 @@ export interface FileRoutesByTo {
   '/phone-check': typeof PhoneCheckRoute
   '/phrases': typeof PhrasesRoute
   '/pricing': typeof PricingRoute
-  '/safety-check': typeof SafetyCheckRoute
+  '/scam-risk-checker': typeof ScamRiskCheckerRoute
   '/signup': typeof SignupRoute
   '/analyze': typeof AppAnalyzeRoute
   '/complaint': typeof AppComplaintRoute
   '/dashboard': typeof AppDashboardRoute
+  '/family': typeof AppFamilyRoute
   '/history': typeof AppHistoryRoute
   '/settings': typeof AppSettingsRoute
   '/statistics': typeof AppStatisticsRoute
@@ -167,11 +175,12 @@ export interface FileRoutesById {
   '/phone-check': typeof PhoneCheckRoute
   '/phrases': typeof PhrasesRoute
   '/pricing': typeof PricingRoute
-  '/safety-check': typeof SafetyCheckRoute
+  '/scam-risk-checker': typeof ScamRiskCheckerRoute
   '/signup': typeof SignupRoute
   '/_app/analyze': typeof AppAnalyzeRoute
   '/_app/complaint': typeof AppComplaintRoute
   '/_app/dashboard': typeof AppDashboardRoute
+  '/_app/family': typeof AppFamilyRoute
   '/_app/history': typeof AppHistoryRoute
   '/_app/settings': typeof AppSettingsRoute
   '/_app/statistics': typeof AppStatisticsRoute
@@ -188,11 +197,12 @@ export interface FileRouteTypes {
     | '/phone-check'
     | '/phrases'
     | '/pricing'
-    | '/safety-check'
+    | '/scam-risk-checker'
     | '/signup'
     | '/analyze'
     | '/complaint'
     | '/dashboard'
+    | '/family'
     | '/history'
     | '/settings'
     | '/statistics'
@@ -207,11 +217,12 @@ export interface FileRouteTypes {
     | '/phone-check'
     | '/phrases'
     | '/pricing'
-    | '/safety-check'
+    | '/scam-risk-checker'
     | '/signup'
     | '/analyze'
     | '/complaint'
     | '/dashboard'
+    | '/family'
     | '/history'
     | '/settings'
     | '/statistics'
@@ -227,11 +238,12 @@ export interface FileRouteTypes {
     | '/phone-check'
     | '/phrases'
     | '/pricing'
-    | '/safety-check'
+    | '/scam-risk-checker'
     | '/signup'
     | '/_app/analyze'
     | '/_app/complaint'
     | '/_app/dashboard'
+    | '/_app/family'
     | '/_app/history'
     | '/_app/settings'
     | '/_app/statistics'
@@ -248,7 +260,7 @@ export interface RootRouteChildren {
   PhoneCheckRoute: typeof PhoneCheckRoute
   PhrasesRoute: typeof PhrasesRoute
   PricingRoute: typeof PricingRoute
-  SafetyCheckRoute: typeof SafetyCheckRoute
+  ScamRiskCheckerRoute: typeof ScamRiskCheckerRoute
   SignupRoute: typeof SignupRoute
 }
 
@@ -261,11 +273,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SignupRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/safety-check': {
-      id: '/safety-check'
-      path: '/safety-check'
-      fullPath: '/safety-check'
-      preLoaderRoute: typeof SafetyCheckRouteImport
+    '/scam-risk-checker': {
+      id: '/scam-risk-checker'
+      path: '/scam-risk-checker'
+      fullPath: '/scam-risk-checker'
+      preLoaderRoute: typeof ScamRiskCheckerRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/pricing': {
@@ -352,6 +364,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppHistoryRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/family': {
+      id: '/_app/family'
+      path: '/family'
+      fullPath: '/family'
+      preLoaderRoute: typeof AppFamilyRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/dashboard': {
       id: '/_app/dashboard'
       path: '/dashboard'
@@ -387,6 +406,7 @@ interface AppRouteChildren {
   AppAnalyzeRoute: typeof AppAnalyzeRoute
   AppComplaintRoute: typeof AppComplaintRoute
   AppDashboardRoute: typeof AppDashboardRoute
+  AppFamilyRoute: typeof AppFamilyRoute
   AppHistoryRoute: typeof AppHistoryRoute
   AppSettingsRoute: typeof AppSettingsRoute
   AppStatisticsRoute: typeof AppStatisticsRoute
@@ -397,6 +417,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppAnalyzeRoute: AppAnalyzeRoute,
   AppComplaintRoute: AppComplaintRoute,
   AppDashboardRoute: AppDashboardRoute,
+  AppFamilyRoute: AppFamilyRoute,
   AppHistoryRoute: AppHistoryRoute,
   AppSettingsRoute: AppSettingsRoute,
   AppStatisticsRoute: AppStatisticsRoute,
@@ -415,7 +436,7 @@ const rootRouteChildren: RootRouteChildren = {
   PhoneCheckRoute: PhoneCheckRoute,
   PhrasesRoute: PhrasesRoute,
   PricingRoute: PricingRoute,
-  SafetyCheckRoute: SafetyCheckRoute,
+  ScamRiskCheckerRoute: ScamRiskCheckerRoute,
   SignupRoute: SignupRoute,
 }
 export const routeTree = rootRouteImport

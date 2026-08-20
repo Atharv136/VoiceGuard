@@ -1,17 +1,20 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { Header } from "@/components/voiceguard/Header";
 import { Footer } from "@/components/voiceguard/Footer";
-import { CheckCircle2, AlertTriangle, RefreshCcw } from "lucide-react";
+import { CheckCircle2, AlertTriangle, RefreshCcw, Mic } from "lucide-react";
 
-export const Route = createFileRoute("/safety-check")({
+export const Route = createFileRoute("/scam-risk-checker")({
   head: () => ({
     meta: [
-      { title: "Is this call a scam? — VoiceGuard safety check" },
-      { name: "description", content: "Answer seven simple questions to check if a call is a scam." },
+      { title: "Scam Risk Checker — VoiceGuard" },
+      {
+        name: "description",
+        content: "Answer seven simple questions to check if a call is a scam.",
+      },
     ],
   }),
-  component: SafetyCheck,
+  component: ScamRiskChecker,
 });
 
 const questions = [
@@ -24,7 +27,7 @@ const questions = [
   "Did they ask you to transfer money to verify, refund, or release something?",
 ];
 
-function SafetyCheck() {
+function ScamRiskChecker() {
   const [answers, setAnswers] = useState<(boolean | null)[]>(Array(questions.length).fill(null));
   const answered = answers.filter((a) => a !== null).length;
   const yesCount = answers.filter((a) => a === true).length;
@@ -35,24 +38,35 @@ function SafetyCheck() {
     <div>
       <Header />
       <main className="mx-auto max-w-3xl px-4 py-12 md:px-6">
-        <h1 className="font-display text-3xl font-extrabold md:text-5xl">Is this call a scam? Answer these questions</h1>
-        <p className="mt-3 text-muted-foreground">Two or more "yes" answers usually means the call is not safe.</p>
+        <h1 className="font-display text-3xl font-extrabold md:text-5xl">
+          Is this call a scam? Answer these questions
+        </h1>
+        <p className="mt-3 text-muted-foreground">
+          Two or more "yes" answers usually means the call is not safe.
+        </p>
 
         <div className="sticky top-16 z-10 mt-6 rounded-full bg-card p-1 shadow-sm">
           <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
-            <div className="h-full bg-primary transition-[width] duration-300" style={{ width: `${(answered / questions.length) * 100}%` }} />
+            <div
+              className="h-full bg-primary transition-[width] duration-300"
+              style={{ width: `${(answered / questions.length) * 100}%` }}
+            />
           </div>
         </div>
 
         <ol className="mt-8 space-y-4">
           {questions.map((q, i) => (
             <li key={q} className="rounded-[14px] border bg-card p-5">
-              <p className="font-display text-lg font-semibold">{i + 1}. {q}</p>
+              <p className="font-display text-lg font-semibold">
+                {i + 1}. {q}
+              </p>
               <div className="mt-4 flex gap-3">
                 <button
                   onClick={() => setAnswers((a) => a.map((v, idx) => (idx === i ? true : v)))}
                   className={`tap-target flex-1 rounded-md border-2 px-4 text-base font-bold ${
-                    answers[i] === true ? "border-danger bg-danger text-danger-foreground" : "border-danger/40 text-danger hover:bg-danger/5"
+                    answers[i] === true
+                      ? "border-danger bg-danger text-danger-foreground"
+                      : "border-danger/40 text-danger hover:bg-danger/5"
                   }`}
                 >
                   Yes
@@ -60,7 +74,9 @@ function SafetyCheck() {
                 <button
                   onClick={() => setAnswers((a) => a.map((v, idx) => (idx === i ? false : v)))}
                   className={`tap-target flex-1 rounded-md border-2 px-4 text-base font-bold ${
-                    answers[i] === false ? "border-safe bg-safe text-safe-foreground" : "border-safe/40 text-safe hover:bg-safe/5"
+                    answers[i] === false
+                      ? "border-safe bg-safe text-safe-foreground"
+                      : "border-safe/40 text-safe hover:bg-safe/5"
                   }`}
                 >
                   No
@@ -71,12 +87,22 @@ function SafetyCheck() {
         </ol>
 
         {done && (
-          <div className={`mt-8 rounded-[16px] border-2 p-6 ${dangerous ? "border-danger bg-danger/5" : "border-safe bg-safe/5"}`}>
+          <div
+            className={`mt-8 rounded-[16px] border-2 p-6 ${dangerous ? "border-danger bg-danger/5" : "border-safe bg-safe/5"}`}
+          >
             <div className="flex items-start gap-3">
-              {dangerous ? <AlertTriangle className="h-7 w-7 text-danger" /> : <CheckCircle2 className="h-7 w-7 text-safe" />}
+              {dangerous ? (
+                <AlertTriangle className="h-7 w-7 text-danger" />
+              ) : (
+                <CheckCircle2 className="h-7 w-7 text-safe" />
+              )}
               <div>
-                <p className={`font-display text-2xl font-bold ${dangerous ? "text-danger" : "text-safe"}`}>
-                  {dangerous ? "Warning — this call shows multiple scam signs" : "This call seems legitimate"}
+                <p
+                  className={`font-display text-2xl font-bold ${dangerous ? "text-danger" : "text-safe"}`}
+                >
+                  {dangerous
+                    ? "Warning — this call shows multiple scam signs"
+                    : "This call seems legitimate"}
                 </p>
                 <p className="mt-2 text-base">
                   {dangerous
@@ -85,12 +111,20 @@ function SafetyCheck() {
                 </p>
               </div>
             </div>
-            <button
-              onClick={() => setAnswers(Array(questions.length).fill(null))}
-              className="tap-target mt-5 inline-flex items-center gap-2 rounded-md border bg-background px-4 text-sm font-medium hover:bg-muted"
-            >
-              <RefreshCcw className="h-4 w-4" /> Start again
-            </button>
+            <div className="mt-5 flex flex-wrap gap-3">
+              <button
+                onClick={() => setAnswers(Array(questions.length).fill(null))}
+                className="tap-target inline-flex items-center gap-2 rounded-md border bg-background px-4 text-sm font-medium hover:bg-muted"
+              >
+                <RefreshCcw className="h-4 w-4" /> Start again
+              </button>
+              <Link
+                to="/analyze"
+                className="tap-target inline-flex items-center gap-2 rounded-md bg-primary px-4 text-sm font-semibold text-primary-foreground hover:bg-primary/90"
+              >
+                <Mic className="h-4 w-4" /> Get an AI analysis of the recording
+              </Link>
+            </div>
           </div>
         )}
       </main>

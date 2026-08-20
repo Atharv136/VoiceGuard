@@ -8,6 +8,8 @@ export type User = {
   age: number;
   emergencyContact?: string;
   emergencyPhone?: string;
+  address?: string;
+  contactNumber?: string;
 };
 
 type AuthState = {
@@ -40,8 +42,7 @@ export const useAuth = create<AuthState>()(
         }
         set({ theme: t });
       },
-      updateUser: (patch) =>
-        set((s) => (s.user ? { user: { ...s.user, ...patch } } : s)),
+      updateUser: (patch) => set((s) => (s.user ? { user: { ...s.user, ...patch } } : s)),
     }),
     { name: "voiceguard-auth" },
   ),

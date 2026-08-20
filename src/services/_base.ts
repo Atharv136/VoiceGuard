@@ -27,6 +27,19 @@ export async function apiCall<T>(path: string, init?: RequestInit, fallback?: T)
     };
 
     const res = await fetch(`${API}${path}`, finalInit);
+    if (res.status === 401) {
+      // Token missing/expired — clear the session and send the user to login.
+      // Without this, authed pages silently degrade (empty history, no alerts).
+      try {
+        localStorage.removeItem("voiceguard-auth");
+      } catch {
+        /* ignore */
+      }
+      if (!window.location.pathname.startsWith("/login")) {
+        window.location.href = "/login?expired=1";
+      }
+      throw new Error("Session expired — please log in again");
+    }
     if (!res.ok) {
       const body = await res.text();
       let message: string;

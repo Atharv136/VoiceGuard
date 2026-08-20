@@ -8,7 +8,7 @@ const mobileLinks = [
   { to: "/awareness", label: "Scam feed" },
   { to: "/phrases", label: "Phrase library" },
   { to: "/phone-check", label: "Phone check" },
-  { to: "/safety-check", label: "Safety check" },
+  { to: "/scam-risk-checker", label: "Scam Risk Checker" },
   { to: "/live", label: "Live demo" },
 ] as const;
 
@@ -22,7 +22,7 @@ export function Header() {
           <Link to="/awareness" className="text-sm font-medium text-muted-foreground hover:text-foreground">Scam feed</Link>
           <Link to="/phrases" className="text-sm font-medium text-muted-foreground hover:text-foreground">Phrase library</Link>
           <Link to="/phone-check" className="text-sm font-medium text-muted-foreground hover:text-foreground">Phone check</Link>
-          <Link to="/safety-check" className="text-sm font-medium text-muted-foreground hover:text-foreground">Safety check</Link>
+          <Link to="/scam-risk-checker" className="text-sm font-medium text-muted-foreground hover:text-foreground">Scam Risk Checker</Link>
           <Link to="/live" className="text-sm font-medium text-muted-foreground hover:text-foreground">Live demo</Link>
         </nav>
         <div className="flex items-center gap-2">

@@ -115,9 +115,9 @@ function AwarenessPage() {
              <a href="tel:1930" className="tap-target inline-flex items-center gap-2 rounded-full bg-primary px-6 py-3 text-sm font-bold text-white hover:bg-primary/90">
                Call 1930 Now
              </a>
-             <a href="https://cybercrime.gov.in" target="_blank" className="tap-target inline-flex items-center gap-2 rounded-full border bg-white px-6 py-3 text-sm font-bold hover:bg-muted">
-               Visit CyberCell Portal
-             </a>
+<a href="https://cybercrime.gov.in/Webform/Crime_AuthoLogin.aspx" target="_blank" className="tap-target inline-flex items-center gap-2 rounded-full border bg-white px-6 py-3 text-sm font-bold hover:bg-muted">
+                File Complaint — Citizen Login (Check List for Complainant)
+              </a>
           </div>
         </section>
       </main>

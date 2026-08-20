@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { Upload, ShieldCheck, AlertTriangle, Loader2 } from "lucide-react";
+import { Upload, ShieldCheck, AlertTriangle, Loader2, ListChecks } from "lucide-react";
 import { useAuth } from "@/store/auth";
 import { RiskBadge } from "@/components/voiceguard/RiskBadge";
 import { HelplineWidget } from "@/components/voiceguard/HelplineWidget";
@@ -135,6 +135,21 @@ function Dashboard() {
           </p>
           <p className="text-xs text-muted-foreground">families alerted this month</p>
         </div>
+
+        <Link
+          to="/scam-risk-checker"
+          className="block rounded-[14px] border-2 border-dashed border-primary/40 bg-card p-5 transition hover:bg-accent/30"
+        >
+          <div className="flex items-center gap-3">
+            <span className="grid h-10 w-10 place-items-center rounded-full bg-primary/10 text-primary">
+              <ListChecks className="h-5 w-5" />
+            </span>
+            <div>
+              <p className="font-display font-bold">Scam Risk Checker</p>
+              <p className="text-xs text-muted-foreground">Answer 7 quick questions to check if a call is a scam.</p>
+            </div>
+          </div>
+        </Link>
       </aside>
     </div>
     <HelplineWidget />

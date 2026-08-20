@@ -1,5 +1,5 @@
 import { apiCall } from "./_base";
-import type { SignalBreakdown } from "./analyzeService";
+import type { SignalBreakdown, ScamProgression } from "./analyzeService";
 
 export interface AnalysisRecord {
   id: string;
@@ -17,6 +17,10 @@ export interface AnalysisRecord {
   scam_category?: string;
   signal_breakdown?: SignalBreakdown | null;
   recommended_actions?: string[];
+  // Scam progression timeline (§4.10) + evidence audio (§6.4)
+  scam_progression?: ScamProgression | string | null;
+  audio_url?: string | null;
+  caller_number?: string | null;
 }
 
 export const historyService = {

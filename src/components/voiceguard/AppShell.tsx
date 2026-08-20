@@ -22,7 +22,7 @@ const nav = [
   { to: "/analyze", label: "Analyze call", icon: Mic },
   { to: "/history", label: "My history", icon: History },
   { to: "/complaint", label: "File complaint", icon: FileWarning },
-  { to: "/safety-check", label: "Safety check", icon: ListChecks },
+  { to: "/scam-risk-checker", label: "Scam Risk Checker", icon: ListChecks },
   { to: "/awareness", label: "Awareness feed", icon: Newspaper },
   { to: "/phone-check", label: "Phone lookup", icon: PhoneCall },
   { to: "/live", label: "Live Guard", icon: Zap },

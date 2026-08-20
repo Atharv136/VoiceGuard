@@ -35,8 +35,65 @@ ALTER TABLE analyses ADD COLUMN IF NOT EXISTS scam_category TEXT;
 ALTER TABLE analyses ADD COLUMN IF NOT EXISTS signal_breakdown JSONB;
 ALTER TABLE analyses ADD COLUMN IF NOT EXISTS intent_flags TEXT[] DEFAULT '{}';
 
--- Migration: SMS backup alert (§7.5) — emergency contact phone
+-- Migration: scam progression timeline (§4.10), caller number + evidence
+-- audio (§6) and the auto-drafted complaint text (§6.6)
+ALTER TABLE analyses ADD COLUMN IF NOT EXISTS scam_progression JSONB;
+ALTER TABLE analyses ADD COLUMN IF NOT EXISTS caller_number TEXT;
+ALTER TABLE analyses ADD COLUMN IF NOT EXISTS audio_url TEXT;
+ALTER TABLE analyses ADD COLUMN IF NOT EXISTS complaint_text TEXT;
+
+-- Migration: evidence package generator (integrity + provenance)
+ALTER TABLE analyses ADD COLUMN IF NOT EXISTS original_filename TEXT;
+ALTER TABLE analyses ADD COLUMN IF NOT EXISTS original_sha256 TEXT;
+ALTER TABLE analyses ADD COLUMN IF NOT EXISTS original_metadata JSONB;
+ALTER TABLE analyses ADD COLUMN IF NOT EXISTS aurigin_confidence INTEGER;
+ALTER TABLE analyses ADD COLUMN IF NOT EXISTS aurigin_model TEXT;
+ALTER TABLE analyses ADD COLUMN IF NOT EXISTS transcript_segments JSONB;
+ALTER TABLE analyses ADD COLUMN IF NOT EXISTS transcript_model TEXT;
+ALTER TABLE analyses ADD COLUMN IF NOT EXISTS transcript_language TEXT;
+
+-- Evidence attachments: user-provided supporting files (screenshots, call
+-- logs, messages, payment proofs, etc.). Original files are never modified.
+CREATE TABLE IF NOT EXISTS evidence_attachments (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  analysis_id UUID REFERENCES analyses(id) ON DELETE CASCADE NOT NULL,
+  filename TEXT NOT NULL,
+  mime_type TEXT,
+  size_bytes BIGINT NOT NULL,
+  sha256 TEXT NOT NULL,
+  storage_path TEXT NOT NULL,
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
+);
+
+-- Chain of custody: immutable append-only audit trail of evidence events.
+CREATE TABLE IF NOT EXISTS evidence_chain_of_custody (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  analysis_id UUID REFERENCES analyses(id) ON DELETE CASCADE NOT NULL,
+  event_type TEXT NOT NULL,
+  action TEXT NOT NULL,
+  actor TEXT NOT NULL,
+  occurred_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL,
+  details JSONB
+);
+
+-- Generated evidence packages (one ZIP per row; zip hash for verification).
+CREATE TABLE IF NOT EXISTS evidence_packages (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  analysis_id UUID REFERENCES analyses(id) ON DELETE CASCADE NOT NULL,
+  evidence_id TEXT NOT NULL,
+  zip_sha256 TEXT NOT NULL,
+  zip_size_bytes BIGINT NOT NULL,
+  incident_info JSONB,
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
+);
+
+-- Migration: emergency contact phone (stored for contact purposes)
 ALTER TABLE profiles ADD COLUMN IF NOT EXISTS emergency_contact_phone TEXT;
+
+-- Migration: complainant details used to fully auto-fill the cybercrime
+-- complaint draft (no placeholders left in the generated complaint).
+ALTER TABLE profiles ADD COLUMN IF NOT EXISTS address TEXT;
+ALTER TABLE profiles ADD COLUMN IF NOT EXISTS contact_number TEXT;
 
 
 -- 3. Shared Reports Table (For the shareable links)
@@ -74,3 +131,6 @@ ALTER TABLE analyses DISABLE ROW LEVEL SECURITY;
 ALTER TABLE shared_reports DISABLE ROW LEVEL SECURITY;
 ALTER TABLE feedback DISABLE ROW LEVEL SECURITY;
 ALTER TABLE complaint_drafts DISABLE ROW LEVEL SECURITY;
+ALTER TABLE evidence_attachments DISABLE ROW LEVEL SECURITY;
+ALTER TABLE evidence_chain_of_custody DISABLE ROW LEVEL SECURITY;
+ALTER TABLE evidence_packages DISABLE ROW LEVEL SECURITY;

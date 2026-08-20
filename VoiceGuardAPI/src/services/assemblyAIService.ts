@@ -1,19 +1,35 @@
 import axios from "axios";
+import { TranscriptSegment } from "../types";
 
 const BASE = "https://api.assemblyai.com/v2";
 
+// Transcription model requested from AssemblyAI. Used to record which model
+// produced the transcript (the API itself does not echo a model name).
+const TRANSCRIPTION_MODEL = "universal-3-pro";
+
+export interface TranscriptionResult {
+  transcript: string;
+  /** Word/utterance-level segments with timestamps and speakers, when available. */
+  segments: TranscriptSegment[] | null;
+  model: string;
+  unavailable: boolean;
+  /** ISO 639-1 language detected by AssemblyAI (e.g. "hi" for Hindi). */
+  language?: string;
+}
+
 /**
- * Upload audio buffer to AssemblyAI, transcribe it, and return the text.
- * Falls back to empty string on any failure.
+ * Upload audio buffer to AssemblyAI, transcribe it (with word timestamps and
+ * speaker diarization), and return the text plus segments.
+ * Falls back to empty transcript on any failure — never fabricates output.
  */
 export async function transcribeAudio(
   audioBuffer: Buffer
-): Promise<{ transcript: string; unavailable: boolean }> {
+): Promise<TranscriptionResult> {
   const ASSEMBLY_KEY = process.env.ASSEMBLYAI_API_KEY ?? "";
-  
+
   if (!ASSEMBLY_KEY) {
     console.warn("[AssemblyAI] API key not configured — skipping transcription");
-    return { transcript: "", unavailable: true };
+    return { transcript: "", segments: null, model: TRANSCRIPTION_MODEL, unavailable: true };
   }
 
   try {
@@ -32,14 +48,19 @@ export async function transcribeAudio(
     const uploadUrl: string = (uploadRes.data as { upload_url: string }).upload_url;
     if (!uploadUrl) throw new Error("No upload_url returned from AssemblyAI");
 
-    // Step 2: Submit transcription job
+    // Step 2: Submit transcription job (word timestamps + speaker labels)
+    // Auto-detect the language (language_detection) instead of forcing
+    // English — Hindi/other-language calls otherwise produce gibberish text.
     console.log("[AssemblyAI] Submitting transcription job...");
     const submitRes = await axios.post(
       `${BASE}/transcript`,
-      { 
-        audio_url: uploadUrl, 
-        language_code: "en",
-        speech_models: ["universal-3-pro"] 
+      {
+        audio_url: uploadUrl,
+        language_detection: true,
+        speech_models: [TRANSCRIPTION_MODEL],
+        speaker_labels: true,
+        punctuate: true,
+        format_text: true,
       },
       { headers: { authorization: ASSEMBLY_KEY }, timeout: 15_000 }
     );
@@ -58,10 +79,49 @@ export async function transcribeAudio(
         status: string;
         text?: string;
         error?: string;
+        language_code?: string;
+        utterances?: Array<{
+          text: string;
+          start: number;
+          end: number;
+          speaker?: string;
+        }>;
+        words?: Array<{
+          text: string;
+          start: number;
+          end: number;
+          confidence: number;
+          speaker?: string;
+        }>;
       };
 
       if (pollData.status === "completed") {
-        return { transcript: pollData.text ?? "", unavailable: false };
+        // Record which language AssemblyAI actually detected (null when the
+        // API omits it) so the UI can show e.g. "Hindi" instead of guessing.
+        const detectedLanguage =
+          typeof pollData.language_code === "string" ? pollData.language_code : null;
+        const segments: TranscriptSegment[] | null = Array.isArray(pollData.utterances)
+          ? pollData.utterances.map((u) => ({
+              text: u.text,
+              start: u.start / 1000,
+              end: u.end / 1000,
+              speaker: u.speaker ?? null,
+            }))
+          : Array.isArray(pollData.words) && pollData.words.length > 0
+            ? pollData.words.map((w) => ({
+                text: w.text,
+                start: w.start / 1000,
+                end: w.end / 1000,
+                speaker: w.speaker ?? null,
+              }))
+            : null;
+        return {
+          transcript: pollData.text ?? "",
+          segments,
+          model: TRANSCRIPTION_MODEL,
+          unavailable: false,
+          language: detectedLanguage ?? undefined,
+        };
       }
       if (pollData.status === "error") {
         throw new Error(`AssemblyAI transcription failed: ${pollData.error}`);
@@ -73,7 +133,7 @@ export async function transcribeAudio(
     if (err.response) {
       console.error("[AssemblyAI] Details:", JSON.stringify(err.response.data, null, 2));
     }
-    return { transcript: "", unavailable: true };
+    return { transcript: "", segments: null, model: TRANSCRIPTION_MODEL, unavailable: true };
   }
 }
 

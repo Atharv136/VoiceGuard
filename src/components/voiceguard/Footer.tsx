@@ -19,7 +19,7 @@ export function Footer() {
             <li><Link to="/awareness" className="hover:text-foreground">Scam feed</Link></li>
             <li><Link to="/phrases" className="hover:text-foreground">Phrase library</Link></li>
             <li><Link to="/phone-check" className="hover:text-foreground">Phone check</Link></li>
-            <li><Link to="/safety-check" className="hover:text-foreground">Safety check</Link></li>
+            <li><Link to="/scam-risk-checker" className="hover:text-foreground">Scam Risk Checker</Link></li>
           </ul>
         </div>
         <div>

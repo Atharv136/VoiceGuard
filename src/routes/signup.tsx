@@ -123,7 +123,7 @@ function Signup() {
             <Field
               label="Emergency contact phone (optional)"
               error={errors.emergencyPhone}
-              note="Used for SMS alerts when a dangerous call is detected. Add the person you trust most."
+              note="Used to reach your emergency contact quickly if a dangerous call is detected. Add the person you trust most."
               noteTone="muted"
             >
               <input

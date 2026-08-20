@@ -16,6 +16,28 @@ export interface SignalBreakdown {
   pattern: number;
 }
 
+export interface ScamProgressionStage {
+  stage: string;
+  description: string;
+  timestamp?: string;
+  signals: string[];
+  crime?: string;
+}
+
+export interface CrimeSection {
+  section: string;
+  law: string;
+  description: string;
+}
+
+export interface ScamProgression {
+  stages: ScamProgressionStage[];
+  pattern: string;
+  escalation: string;
+  unavailable: boolean;
+  applicableCrimes?: CrimeSection[];
+}
+
 export interface AnalysisResponse {
   riskLevel: "Safe" | "Suspicious" | "Dangerous";
   auriginScore: number;
@@ -31,6 +53,8 @@ export interface AnalysisResponse {
   detectedKeywords: string[];
   transcript: string;
   sharedReportSlug: string;
+  auriginUnavailable?: boolean;
+  transcriptUnavailable?: boolean;
   // Multi-signal scoring (§4.5)
   combinedScore?: number;
   riskBand?: "Low" | "Suspicious" | "High" | "Dangerous";
@@ -49,6 +73,13 @@ export interface AnalysisResponse {
     reports: number;
     scamType?: string;
   };
+  // Scam progression timeline (§4.10)
+  scamProgression?: ScamProgression;
+  // Persisted audio (evidence package §6.4)
+  audioUrl?: string;
+  callerNumber?: string;
+  /** Saved analysis row id (returned by the live-session endpoint) */
+  id?: string;
 }
 
 export interface ChunkResponse {
@@ -58,6 +89,7 @@ export interface ChunkResponse {
   auriginVerdict?: string;
   auriginConfidence?: number;
   auriginUnavailable?: boolean;
+  noSpeech?: boolean;
   auriginError?: string;
   keywordScore: number;
   detectedKeywords: string[];
@@ -83,6 +115,20 @@ export const analyzeService = {
     formData.append("chunkIndex", index.toString());
 
     return apiCall<ChunkResponse>("/api/analyze/chunk", {
+      method: "POST",
+      body: formData,
+    });
+  },
+
+  // Live Guard full-session report (full recording → transcript + report)
+  analyzeSession: (audioBlob: Blob, callerNumber: string, avgAiProbability: number, chunksAnalyzed: number) => {
+    const formData = new FormData();
+    formData.append("audio", audioBlob, "live-session.wav");
+    if (callerNumber?.trim()) formData.append("callerNumber", callerNumber.trim());
+    formData.append("avgAiProbability", avgAiProbability.toString());
+    formData.append("chunksAnalyzed", chunksAnalyzed.toString());
+
+    return apiCall<AnalysisResponse>("/api/analyze/session", {
       method: "POST",
       body: formData,
     });

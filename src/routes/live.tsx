@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { Header } from "@/components/voiceguard/Header";
 import { Footer } from "@/components/voiceguard/Footer";
@@ -12,6 +12,9 @@ import {
   ScanSearch,
   Volume2,
   VolumeX,
+  PhoneCall,
+  FileDown,
+  Loader2,
 } from "lucide-react";
 import { analyzeService, type ChunkResponse } from "@/services/analyzeService";
 import { toast } from "sonner";
@@ -26,9 +29,40 @@ export const Route = createFileRoute("/live")({
   component: LiveAnalysisPage,
 });
 
-type Chunk = { time: string; ai: number; verdict?: string; conf: number; unavailable?: boolean };
+type Chunk = {
+  time: string;
+  ai: number;
+  verdict?: string;
+  conf: number;
+  unavailable?: boolean;
+  noSpeech?: boolean;
+};
 
 const COLORS = { danger: "#ef4444", warning: "#f59e0b", safe: "#22c55e" };
+
+// Neutral tone shown when the detection engine is offline or no reading
+// exists yet — never present a 0% reading as "HUMAN VOICE" unless the
+// engine actually classified the audio.
+const OFFLINE_TONE = {
+  text: "text-muted-foreground",
+  bar: "bg-muted",
+  hex: "#94a3b8",
+  label: "ENGINE OFFLINE",
+  chip: "bg-muted text-muted-foreground",
+  headline: "Detection engine offline",
+  blurb:
+    "The AI-detection engine could not score this audio. Check API credits or connectivity, then try again.",
+};
+const IDLE_TONE = {
+  text: "text-muted-foreground",
+  bar: "bg-muted",
+  hex: "#94a3b8",
+  label: "WAITING FOR VOICE",
+  chip: "bg-muted text-muted-foreground",
+  headline: "Waiting for voice input",
+  blurb:
+    "Speak or play a call near the laptop mic — the first reading appears after the first chunk is scored.",
+};
 
 function aiTone(p: number) {
   if (p >= 60)
@@ -113,7 +147,14 @@ function useCountUp(target: number, duration = 800) {
   return display;
 }
 
-const CHUNK_SECONDS = 8;
+// Longer chunks give the voice engine more 5s segments to score, so a verdict is
+// far more reliable than a 5–8s clip (it rejects <3s and degrades on
+// short, noisy audio).
+const CHUNK_SECONDS = 12;
+
+// Full-session audio is kept (rolling cap ~5 minutes ≈ 13M samples) so the
+// Live Guard report has a complete recording + transcript.
+const SESSION_MAX_SAMPLES = 44100 * 300;
 
 // ── Audible alert (§4.8) — Web Audio beep, no asset files needed ──
 let beepCtx: AudioContext | null = null;
@@ -148,6 +189,7 @@ function playAlertBeep(times: number) {
 }
 
 function LiveAnalysisPage() {
+  const navigate = useNavigate();
   const [active, setActive] = useState(false);
   const [chunks, setChunks] = useState<Chunk[]>([]);
   const [ai, setAi] = useState(0);
@@ -155,6 +197,11 @@ function LiveAnalysisPage() {
   const [error, setError] = useState<string | null>(null);
   const [elapsed, setElapsed] = useState(0);
   const [soundOn, setSoundOn] = useState(true);
+  const [engineDown, setEngineDown] = useState(false);
+  const [hasReading, setHasReading] = useState(false);
+  const [caller, setCaller] = useState("");
+  const [reporting, setReporting] = useState(false);
+  const [reportError, setReportError] = useState<string | null>(null);
 
   const ctxRef = useRef<AudioContext | null>(null);
   const sourceRef = useRef<MediaStreamAudioSourceNode | null>(null);
@@ -171,9 +218,16 @@ function LiveAnalysisPage() {
   const lastAlertTierRef = useRef(0);
   const lastBeepAtRef = useRef(0);
   const soundOnRef = useRef(true);
-  useEffect(() => { soundOnRef.current = soundOn; }, [soundOn]);
+  // Full-session audio accumulation (for the report)
+  const sessionBlocksRef = useRef<Float32Array[]>([]);
+  const sessionLenRef = useRef(0);
+  const analyzedCountRef = useRef(0);
+  const aiSumRef = useRef(0);
+  useEffect(() => {
+    soundOnRef.current = soundOn;
+  }, [soundOn]);
 
-  const tone = aiTone(ai);
+  const tone = engineDown ? OFFLINE_TONE : !hasReading ? IDLE_TONE : aiTone(ai);
   const displayAi = useCountUp(ai);
   const R = 92;
   const CIRC = 2 * Math.PI * R;
@@ -202,20 +256,49 @@ function LiveAnalysisPage() {
       chunkCountRef.current++;
       // Discard results from a previous recording session
       if (session !== sessionRef.current || !activeRef.current) return;
-      const p = Math.max(1, Math.min(100, Math.round(res.aiProbability || res.auriginScore || 0)));
-      setAi(p);
+
+      // Chunk had no real speech — log it, but keep the last real reading.
+      if (res.noSpeech) {
+        setChunks((prev) => [
+          {
+            time: new Date().toLocaleTimeString("en-IN"),
+            ai: 0,
+            verdict: undefined,
+            conf: 0,
+            noSpeech: true,
+          },
+          ...prev,
+        ]);
+        return;
+      }
+
+      // aiProbability is the raw deepfake probability: 0 = human, 100 = AI.
+      const unavailable = !!res.auriginUnavailable;
+      setEngineDown(unavailable);
       setError(
-        res.auriginUnavailable
+        unavailable
           ? `AI detection engine unavailable: ${res.auriginError || "no reason given"}`
           : null,
       );
+
+      // Never reset the gauge to 0 ("100% human") when the engine couldn't
+      // answer — keep the last real reading instead.
+      const p = unavailable
+        ? 0
+        : Math.max(0, Math.min(100, Math.round(res.aiProbability ?? res.auriginScore ?? 0)));
+      if (!unavailable) {
+        setAi(p);
+        setHasReading(true);
+        aiSumRef.current += p;
+        analyzedCountRef.current++;
+      }
       setChunks((prev) => [
         {
           time: new Date().toLocaleTimeString("en-IN"),
           ai: p,
           verdict: res.auriginVerdict,
           conf: res.auriginConfidence || 0,
-          unavailable: res.auriginUnavailable,
+          unavailable,
         },
         ...prev,
       ]);
@@ -234,7 +317,11 @@ function LiveAnalysisPage() {
         // Audible beep (§4.8) — beep on risk tier changes or once per 30s at the same tier
         const tier = p >= 60 ? 2 : p >= 40 ? 1 : 0;
         const now = Date.now();
-        if (soundOnRef.current && tier > 0 && (tier > lastAlertTierRef.current || now - lastBeepAtRef.current > 30_000)) {
+        if (
+          soundOnRef.current &&
+          tier > 0 &&
+          (tier > lastAlertTierRef.current || now - lastBeepAtRef.current > 30_000)
+        ) {
           playAlertBeep(tier === 2 ? 3 : 1);
           lastBeepAtRef.current = now;
         }
@@ -242,8 +329,10 @@ function LiveAnalysisPage() {
       }
     } catch (err) {
       console.error("Analysis error:", err);
-      if (activeRef.current && session === sessionRef.current)
+      if (activeRef.current && session === sessionRef.current) {
+        setEngineDown(true);
         setError("Could not reach the analysis engine. Check that the backend is running.");
+      }
     } finally {
       if (session === sessionRef.current) setAnalyzing(false);
     }
@@ -268,8 +357,16 @@ function LiveAnalysisPage() {
       sessionRef.current++;
       setChunks([]);
       setAi(0);
+      setHasReading(false);
+      setEngineDown(false);
       setError(null);
       setElapsed(0);
+      setReporting(false);
+      setReportError(null);
+      sessionBlocksRef.current = [];
+      sessionLenRef.current = 0;
+      analyzedCountRef.current = 0;
+      aiSumRef.current = 0;
       lastAlertTierRef.current = 0;
       lastBeepAtRef.current = 0;
 
@@ -280,6 +377,14 @@ function LiveAnalysisPage() {
       processor.onaudioprocess = (e) => {
         const data = e.inputBuffer.getChannelData(0);
         for (let i = 0; i < data.length; i++) writeSample(data[i]);
+        // Accumulate full-session audio (rolling cap) for the report
+        const copy = new Float32Array(data);
+        sessionBlocksRef.current.push(copy);
+        sessionLenRef.current += copy.length;
+        while (sessionLenRef.current > SESSION_MAX_SAMPLES && sessionBlocksRef.current.length > 1) {
+          const dropped = sessionBlocksRef.current.shift();
+          if (dropped) sessionLenRef.current -= dropped.length;
+        }
       };
       source.connect(processor);
       processor.connect(silence);
@@ -291,7 +396,10 @@ function LiveAnalysisPage() {
       setActive(true);
 
       intervalRef.current = setInterval(analyzeWindow, CHUNK_SECONDS * 1000);
-      setTimeout(() => analyzeWindow(), 3000);
+      // First reading after 8s — gives the engine a decent clip (~1 full 5s
+      // segment + change) so the opening verdict is reliable, not a
+      // rejected-too-short prediction.
+      setTimeout(() => analyzeWindow(), 8000);
     } catch (err) {
       console.error("Mic error:", err);
       toast.error("Microphone access denied", {
@@ -300,7 +408,7 @@ function LiveAnalysisPage() {
     }
   };
 
-  const stopRecording = () => {
+  const stopRecording = (userInitiated = false) => {
     activeRef.current = false;
     if (intervalRef.current) {
       clearInterval(intervalRef.current);
@@ -316,7 +424,47 @@ function LiveAnalysisPage() {
     streamRef.current?.getTracks().forEach((t) => t.stop());
     setActive(false);
     setAnalyzing(false);
+    // Only auto-generate the report when the user actually stopped the guard —
+    // never during page unmount cleanup.
+    if (userInitiated) generateSessionReport();
   };
+
+  /** Concatenate the whole session into one WAV file */
+  function buildSessionWav(): Blob {
+    const blocks = sessionBlocksRef.current;
+    const total = sessionLenRef.current;
+    if (total === 0) return new Blob([], { type: "audio/wav" });
+    const samples = new Float32Array(total);
+    let off = 0;
+    for (const b of blocks) {
+      samples.set(b, off);
+      off += b.length;
+    }
+    return encodeWav(samples, sampleRateRef.current);
+  }
+
+  /** Full report for the completed session: transcript + complaint + evidence */
+  async function generateSessionReport() {
+    if (reporting) return;
+    setReporting(true);
+    setReportError(null);
+    try {
+      const wav = buildSessionWav();
+      const avg =
+        analyzedCountRef.current > 0 ? Math.round(aiSumRef.current / analyzedCountRef.current) : 0;
+      const res = await analyzeService.analyzeSession(wav, caller, avg, analyzedCountRef.current);
+      toast.success("Full report generated");
+      navigate({ to: "/result/$id", params: { id: res.sharedReportSlug } });
+    } catch (err) {
+      console.error("Session report error:", err);
+      setReportError((err as Error).message || "Could not reach the backend");
+      toast.error("Report generation failed", {
+        description: "The session audio could not be processed. Check that the backend is running.",
+      });
+    } finally {
+      setReporting(false);
+    }
+  }
 
   useEffect(() => {
     return () => stopRecording();
@@ -394,7 +542,10 @@ function LiveAnalysisPage() {
   }, [active, analyzing, tone.hex]);
 
   const m = `${String(Math.floor(elapsed / 60)).padStart(2, "0")}:${String(elapsed % 60).padStart(2, "0")}`;
-  const avg = chunks.length ? Math.round(chunks.reduce((s, c) => s + c.ai, 0) / chunks.length) : 0;
+  const analyzedChunks = chunks.filter((c) => !c.noSpeech && !c.unavailable);
+  const avg = analyzedChunks.length
+    ? Math.round(analyzedChunks.reduce((s, c) => s + c.ai, 0) / analyzedChunks.length)
+    : 0;
   const lastConf = chunks[0]?.conf ?? 0;
 
   return (
@@ -432,7 +583,9 @@ function LiveAnalysisPage() {
             className={`tap-target inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-bold transition-colors ${
               soundOn ? "text-foreground hover:bg-muted" : "text-muted-foreground hover:bg-muted"
             }`}
-            title={soundOn ? "Sound alerts on — click to mute" : "Sound alerts off — click to enable"}
+            title={
+              soundOn ? "Sound alerts on — click to mute" : "Sound alerts off — click to enable"
+            }
           >
             {soundOn ? <Volume2 className="h-3.5 w-3.5" /> : <VolumeX className="h-3.5 w-3.5" />}
             {soundOn ? "Sound on" : "Muted"}
@@ -545,7 +698,7 @@ function LiveAnalysisPage() {
                         textShadow: `0 0 30px color-mix(in oklab, ${tone.hex} 55%, transparent)`,
                       }}
                     >
-                      {displayAi}
+                      {engineDown ? "—" : displayAi}
                       <span className="text-2xl text-muted-foreground">%</span>
                     </div>
                     <div
@@ -577,7 +730,7 @@ function LiveAnalysisPage() {
                     )}
                     <p className="mt-1 text-sm text-muted-foreground">
                       {error
-                        ? "Aurigin could not score this audio. Check your plan or API credits."
+                        ? "The VoiceGuard Engine could not score this audio. Check your plan or API credits."
                         : ai === 0
                           ? "Speak or play a call near the laptop mic."
                           : tone.blurb}
@@ -596,7 +749,7 @@ function LiveAnalysisPage() {
               {/* Controls */}
               <div className="mt-6 flex items-center justify-center gap-4">
                 <button
-                  onClick={active ? stopRecording : startRecording}
+                  onClick={active ? () => stopRecording(true) : startRecording}
                   className={`tap-target inline-flex items-center gap-3 rounded-full px-10 py-4 text-lg font-bold shadow-xl transition-all hover:scale-105 active:scale-95 ${
                     active
                       ? "border-2 bg-card text-danger hover:bg-danger/5"
@@ -686,15 +839,21 @@ function LiveAnalysisPage() {
                           {c.time}
                         </span>
                         <span
-                          className={`rounded-full px-2 py-0.5 text-xs font-black ${c.unavailable ? "bg-muted text-muted-foreground" : ct.chip}`}
+                          className={`rounded-full px-2 py-0.5 text-xs font-black ${c.unavailable ? "bg-muted text-muted-foreground" : c.noSpeech ? "bg-warning text-warning-foreground" : ct.chip}`}
                         >
-                          {c.unavailable ? "ENGINE OFFLINE" : `${c.ai}% ${ct.label}`}
+                          {c.unavailable
+                            ? "ENGINE OFFLINE"
+                            : c.noSpeech
+                              ? "NO VOICE DETECTED"
+                              : `${c.ai}% AI · ${100 - c.ai}% human`}
                         </span>
                       </div>
                       <div className="mt-1 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
                         {c.unavailable
                           ? "AI detection engine unavailable (credits exhausted / offline)"
-                          : `${c.verdict && c.verdict !== "unknown" ? `Model: ${c.verdict} · ` : ""}Confidence ${c.conf}%`}
+                          : c.noSpeech
+                            ? "Silent or too quiet — mic muted? Nothing was sent to the engine."
+                            : `${c.verdict && c.verdict !== "unknown" ? `Model: ${c.verdict} · ` : ""}Confidence ${c.conf}%`}
                       </div>
                     </div>
                   );
@@ -702,25 +861,83 @@ function LiveAnalysisPage() {
               </div>
             </div>
 
-            {!active && chunks.length > 0 && (
-              <div
-                className={`rounded-[24px] border-2 p-6 shadow-lg animate-in fade-in slide-in-from-bottom-4 ${aiTone(avg).chip.includes("text-danger") ? "border-danger bg-danger/5" : aiTone(avg).chip.includes("text-warning") ? "border-warning bg-warning/5" : "border-safe bg-safe/5"}`}
-              >
-                <h4 className="font-display text-xl font-bold flex items-center gap-2">
-                  <AlertTriangle className={aiTone(avg).text} />
-                  Session Verdict
-                </h4>
-                <div className="mt-3">
-                  <p className={`text-3xl font-black tabular-nums ${aiTone(avg).text}`}>
-                    {avg}% Avg AI Probability
-                  </p>
-                  <p className={`mt-1 text-sm font-semibold ${aiTone(avg).text}`}>
-                    {aiTone(avg).label}
-                  </p>
-                  <p className="mt-1 text-sm text-muted-foreground">
-                    Based on {chunks.length} analyzed segments.
+            {/* Caller number — included in the report */}
+            <div className="flex items-center gap-3 rounded-[24px] border bg-card p-5 shadow-sm">
+              <PhoneCall className="h-5 w-5 text-primary shrink-0" />
+              <input
+                value={caller}
+                onChange={(e) => setCaller(e.target.value)}
+                placeholder="Caller number (optional) — included in the report"
+                inputMode="tel"
+                className="w-full bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+              />
+            </div>
+
+            {!active &&
+              chunks.length > 0 &&
+              (analyzedChunks.length === 0 ? (
+                <div className="rounded-[24px] border bg-card p-6 shadow-lg">
+                  <h4 className="font-display text-xl font-bold flex items-center gap-2">
+                    <AlertTriangle className="text-muted-foreground" />
+                    Session Verdict
+                  </h4>
+                  <p className="mt-3 text-sm font-semibold text-muted-foreground">
+                    No voice segments were scored — the detection engine was unavailable during this
+                    session. Nothing was reported as human.
                   </p>
                 </div>
+              ) : (
+                <div
+                  className={`rounded-[24px] border-2 p-6 shadow-lg animate-in fade-in slide-in-from-bottom-4 ${aiTone(avg).chip.includes("text-danger") ? "border-danger bg-danger/5" : aiTone(avg).chip.includes("text-warning") ? "border-warning bg-warning/5" : "border-safe bg-safe/5"}`}
+                >
+                  <h4 className="font-display text-xl font-bold flex items-center gap-2">
+                    <AlertTriangle className={aiTone(avg).text} />
+                    Session Verdict
+                  </h4>
+                  <div className="mt-3">
+                    <p className={`text-3xl font-black tabular-nums ${aiTone(avg).text}`}>
+                      {avg}% Avg AI Probability
+                    </p>
+                    <p className={`mt-1 text-sm font-semibold ${aiTone(avg).text}`}>
+                      {aiTone(avg).label}
+                    </p>
+                    <p className="mt-1 text-sm text-muted-foreground">
+                      Based on {analyzedChunks.length} analyzed segments.
+                    </p>
+                  </div>
+                </div>
+              ))}
+
+            {/* Full report — available after every session that captured audio */}
+            {!active && sessionLenRef.current > 0 && (
+              <div className="rounded-[24px] border-2 border-primary/30 bg-card p-6 shadow-lg animate-in fade-in">
+                <h4 className="font-display text-lg font-bold flex items-center gap-2">
+                  <FileDown className="text-primary" /> Full Report
+                </h4>
+                <p className="mt-2 text-sm text-muted-foreground">
+                  {reporting
+                    ? "Transcribing the session and building your report…"
+                    : "The report includes the call recording, transcript, caller number, scam progression, offences under Indian law, an auto-drafted complaint and a downloadable evidence package."}
+                </p>
+                {reporting && (
+                  <div className="mt-3 flex items-center gap-2 text-sm font-semibold text-primary">
+                    <Loader2 className="h-4 w-4 animate-spin" /> Generating…
+                  </div>
+                )}
+                {reportError && !reporting && (
+                  <p className="mt-3 rounded-lg bg-danger/10 px-3 py-2 text-xs font-semibold text-danger">
+                    {reportError}
+                  </p>
+                )}
+                {!reporting && (
+                  <button
+                    onClick={generateSessionReport}
+                    className="tap-target mt-4 inline-flex w-full items-center justify-center gap-2 rounded-md bg-primary px-5 py-3 text-sm font-bold text-primary-foreground hover:bg-primary/90 shadow-md"
+                  >
+                    <FileDown className="h-4 w-4" />{" "}
+                    {reportError ? "Try again" : "Generate full report"}
+                  </button>
+                )}
               </div>
             )}
           </div>
