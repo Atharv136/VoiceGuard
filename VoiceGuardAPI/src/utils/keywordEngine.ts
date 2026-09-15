@@ -82,6 +82,7 @@ const SCAM_CATEGORIES: ScamCategory[] = [
       "keep this between us",
       "between us only",
       "do not call back",
+      "don't tell anyone",
     ],
   },
   {
@@ -149,6 +150,10 @@ const SCAM_CATEGORIES: ScamCategory[] = [
       "i am in police custody",
       "my phone is broken",
       "calling from this number",
+      "i was in an accident",
+      "take me to the station",
+      "pay for damages",
+      "bail this out",
     ],
   },
   {

@@ -52,6 +52,12 @@ export const SCAM_PHRASES = [
   { phrase: "electricity bill overdue", severity: "medium" },
   { phrase: "disconnection notice", severity: "medium" },
   { phrase: "gas connection", severity: "low" },
+  { phrase: "send money", severity: "high" },
+  { phrase: "i was in an accident", severity: "high" },
+  { phrase: "take me to the station", severity: "high" },
+  { phrase: "pay for damages", severity: "high" },
+  { phrase: "bail this out", severity: "high" },
+  { phrase: "don't tell anyone", severity: "high" },
 ];
 
 export function detectScamKeywords(transcript: string): { detected: string[]; score: number } {

@@ -40,7 +40,7 @@ const CATEGORY_RULES: { category: string; patterns: RegExp[] }[] = [
   },
   {
     category: "Family Emergency / Voice Clone",
-    patterns: [/i am in danger/, /i am in trouble/, /accident happened/, /i had an accident/, /kidnapped/, /police custody/, /my phone is broken/, /calling from this number/, /do not tell papa/, /do not tell mom/, /do not tell mummy/],
+    patterns: [/i am in danger/, /i am in trouble/, /i was in an accident/, /take me to the station/, /pay for damages/, /bail this out/, /accident happened/, /i had an accident/, /kidnapped/, /police custody/, /my phone is broken/, /calling from this number/, /do not tell papa/, /do not tell mom/, /do not tell mummy/, /don't tell anyone/],
   },
   {
     category: "Lottery / Prize Scam",
@@ -52,7 +52,7 @@ const CATEGORY_RULES: { category: string; patterns: RegExp[] }[] = [
   },
   {
     category: "Financial / Payment Fraud",
-    patterns: [/send money/, /transfer money/, /send immediately/, /transfer immediately/, /pay now/, /urgent transfer/, /processing fee/, /clearance fee/, /pay gst/, /refund/, /loan approved/, /double your money/, /work from home/, /easy money/],
+    patterns: [/send money/, /send money right now/, /transfer money/, /send immediately/, /transfer immediately/, /pay now/, /urgent transfer/, /processing fee/, /clearance fee/, /pay gst/, /refund/, /loan approved/, /double your money/, /work from home/, /easy money/],
   },
 ];
 
@@ -124,10 +124,10 @@ export function patternSignal({ callerNumber, transcript, hour }: PatternInput):
   const oddHour = h >= 22 || h < 6;
   const hasNumber = callerNumber && callerNumber.replace(/\D/g, "").length >= 10;
   if (oddHour && !hasNumber) pts += 5;
-  const authorityClaim = /cbi|arrest warrant|digital arrest|police|income tax|customs|court|enforcement directorate|rbi/i.test(t);
+  const authorityClaim = /cbi|arrest warrant|digital arrest|police|income tax|customs|court|enforcement directorate|rbi|take me to the station|bail this out/i.test(t);
   if (authorityClaim) pts += 5;
-  const wantsMoney = /send money|transfer money|pay now|processing fee|prize money|loan approved/i.test(t);
-  const pressure = /otp|cvv|atm pin|upi pin|do not disconnect|do not tell|blocked|arrest/i.test(t);
+  const wantsMoney = /send money|transfer money|pay now|processing fee|prize money|loan approved|pay for damages|send money right now|bail this out/i.test(t);
+  const pressure = /otp|cvv|atm pin|upi pin|do not disconnect|do not tell|blocked|arrest|don't tell anyone|bail/i.test(t);
   if (wantsMoney && pressure) pts += 5;
   return Math.min(15, pts);
 }
@@ -175,8 +175,8 @@ export const INTENT_FLAG_LABELS: Record<keyof typeof INTENT_WEIGHTS, string> = {
 export function heuristicIntent(transcript: string): IntentAnalysis {
   const t = (transcript || "").toLowerCase();
   const flags: (keyof typeof INTENT_WEIGHTS)[] = [];
-  if (/send money|transfer money|pay now|processing fee|prize money|loan approved|double your money|refund/i.test(t)) flags.push("money");
-  if (/do not disconnect|do not tell|arrest|jail|police custody|blocked|non-bailable|will be at your home/i.test(t)) flags.push("threat");
+  if (/send money|send money right now|transfer money|pay now|processing fee|prize money|loan approved|double your money|refund|pay for damages|bail this out/i.test(t)) flags.push("money");
+  if (/do not disconnect|do not tell|don't tell anyone|arrest|jail|police custody|blocked|non-bailable|will be at your home|i was in an accident|take me to the station|bail/i.test(t)) flags.push("threat");
   if (/otp|cvv|atm pin|upi pin|card number|aadhaar|kyc|verify your identity|share the otp|last four digits|mother maiden name/i.test(t)) flags.push("personalInfo");
   if (/cbi|fbi|police|income tax|customs|court|rbi|trai|enforcement directorate/i.test(t)) flags.push("authority");
   const score = Math.min(20, flags.reduce((s, f) => s + INTENT_WEIGHTS[f], 0));
