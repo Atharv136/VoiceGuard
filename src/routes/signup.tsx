@@ -5,6 +5,7 @@ import { Logo } from "@/components/voiceguard/Logo";
 import { useAuth } from "@/store/auth";
 import { toast } from "sonner";
 import { Loader2 } from "lucide-react";
+import { API } from "@/services/_base";
 
 export const Route = createFileRoute("/signup")({
   head: () => ({ meta: [{ title: "Create your account — VoiceGuard" }] }),
@@ -50,7 +51,7 @@ function Signup() {
 
     try {
       // Call our backend instead of Supabase directly — no rate limits!
-      const res = await fetch("http://localhost:3001/api/auth/signup", {
+      const res = await fetch(`${API}/api/auth/signup`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

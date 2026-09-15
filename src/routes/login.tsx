@@ -4,6 +4,7 @@ import { Logo } from "@/components/voiceguard/Logo";
 import { useAuth } from "@/store/auth";
 import { toast } from "sonner";
 import { Loader2 } from "lucide-react";
+import { API } from "@/services/_base";
 
 export const Route = createFileRoute("/login")({
   head: () => ({ meta: [{ title: "Log in — VoiceGuard" }] }),
@@ -31,7 +32,7 @@ function Login() {
 
     try {
       // Call backend — backend validates with Supabase and returns JWT
-      const res = await fetch("http://localhost:3001/api/auth/login", {
+      const res = await fetch(`${API}/api/auth/login`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email, password: pw }),

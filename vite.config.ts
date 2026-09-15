@@ -4,6 +4,9 @@ import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import tsConfigPaths from "vite-tsconfig-paths";
 import { cloudflare } from "@cloudflare/vite-plugin";
+import { nitro } from "nitro/vite";
+
+const isCloudflare = Boolean(process.env.CLOUDFLARE);
 
 export default defineConfig(({ command }) => ({
   plugins: [
@@ -21,7 +24,7 @@ export default defineConfig(({ command }) => ({
     }),
     react(),
     ...(command === "build"
-      ? [cloudflare({ viteEnvironment: { name: "ssr" } })]
+      ? (isCloudflare ? [cloudflare({ viteEnvironment: { name: "ssr" } })] : [nitro()])
       : []),
   ],
   resolve: {

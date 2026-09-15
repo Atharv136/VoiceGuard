@@ -1,4 +1,4 @@
-const API = "http://localhost:3001";
+export const API = (import.meta.env.VITE_API_URL as string) || "http://localhost:3001";
 
 /** Read stored JWT from Zustand persisted state in localStorage */
 function getToken(): string | null {
