@@ -4,6 +4,7 @@ import { heuristicIntent, INTENT_FLAG_LABELS, IntentAnalysis } from "../utils/sc
 import { crimeForStage, mapCrimes } from "../utils/crimeMapper";
 
 const GEMINI_KEY = process.env.GEMINI_API_KEY ?? "";
+const GEMINI_MODEL = process.env.GEMINI_MODEL || "gemini-flash-latest";
 
 const SYSTEM_PROMPT = `You are a legal document assistant helping Indian citizens file cybercrime complaints. Generate a formal complaint in the exact format required by the National Cyber Crime Reporting Portal of India at cybercrime.gov.in. The complaint must include:
 1. A formal salutation to the Cyber Crime Cell
@@ -24,7 +25,7 @@ export async function generateComplaint(payload: ComplaintPayload): Promise<stri
 
   try {
     const genAI = new GoogleGenerativeAI(GEMINI_KEY);
-    const model = genAI.getGenerativeModel({ model: "gemini-1.5-flash" });
+    const model = genAI.getGenerativeModel({ model: GEMINI_MODEL });
 
     const userPrompt = `Generate a formal cybercrime complaint for the following incident:
 - Incident Type: ${payload.incidentType}
@@ -122,7 +123,7 @@ export async function analyzeIntent(transcript: string): Promise<IntentAnalysis>
 
   try {
     const genAI = new GoogleGenerativeAI(GEMINI_KEY);
-    const model = genAI.getGenerativeModel({ model: "gemini-1.5-flash" });
+    const model = genAI.getGenerativeModel({ model: GEMINI_MODEL });
 
     const result = await Promise.race([
       model.generateContent([
@@ -221,7 +222,7 @@ export async function analyzeScamProgression(
 
   try {
     const genAI = new GoogleGenerativeAI(GEMINI_KEY);
-    const model = genAI.getGenerativeModel({ model: "gemini-1.5-flash" });
+    const model = genAI.getGenerativeModel({ model: GEMINI_MODEL });
 
     const result = await Promise.race([
       model.generateContent([

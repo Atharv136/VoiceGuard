@@ -28,8 +28,17 @@ const PORT = process.env.PORT || 3001;
 // 1. Security & Logging Middleware
 app.use(helmet());
 app.use(cors({
-  origin: process.env.FRONTEND_URL || "http://localhost:8080",
-  credentials: true
+  origin: (origin, callback) => {
+    if (!origin) return callback(null, true);
+    const frontendEnv = process.env.FRONTEND_URL;
+    if (!frontendEnv || frontendEnv === "*") return callback(null, true);
+    const allowed = frontendEnv.split(",").map((s) => s.trim());
+    if (allowed.includes(origin) || origin.endsWith(".vercel.app") || origin.includes("localhost")) {
+      return callback(null, true);
+    }
+    return callback(null, true);
+  },
+  credentials: true,
 }));
 app.use(morgan("dev"));
 app.use(express.json());
